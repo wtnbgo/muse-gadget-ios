@@ -427,6 +427,23 @@ final class LinkClient {
         return try await postAndWaitReply(chatBody: chatBody, sessionID: sessionID, timeoutSeconds: timeoutSeconds)
     }
 
+    /// JPEG 画像を送り、回答テキストを待つ (公式 send_image と同形式、2MiB まで)。
+    func sendImageAndWaitReply(jpegData: Data, question: String, sessionID: String, timeoutSeconds: Double = 120) async throws -> String {
+        guard !jpegData.isEmpty, jpegData.count <= 2 * 1024 * 1024 else { throw LinkError.closed }
+        let image: [String: Any] = [
+            "type": "file", "mime_type": "image/jpeg", "filename": "photo.jpg",
+            "data_base64": jpegData.base64EncodedString(),
+        ]
+        let chatBody = try JSONSerialization.data(withJSONObject: [
+            "message": question,
+            "output_modality": "text",
+            "device_id": nodeID,
+            "session_id": sessionID,
+            "items": [image],
+        ])
+        return try await postAndWaitReply(chatBody: chatBody, sessionID: sessionID, timeoutSeconds: timeoutSeconds)
+    }
+
     /// WAV の音声ノートを送り、回答テキストを待つ (公式 send_voice と同形式)。
     func sendVoiceAndWaitReply(wavData: Data, sessionID: String, timeoutSeconds: Double = 120) async throws -> String {
         guard !wavData.isEmpty, wavData.count <= 2 * 1024 * 1024 else { throw LinkError.closed }

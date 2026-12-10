@@ -1,7 +1,7 @@
 import Foundation
 
 /// identity / BLE / セットアップ状態機械を束ねる実行時オブジェクト。
-/// PoC の間、トークンと資格情報は UserDefaults に置く (Keychain 化は TODO)。
+/// トークンと資格情報は Keychain に置く (旧 UserDefaults 保存からは初回に移行)。
 @MainActor
 final class GadgetRuntime: ObservableObject {
     @Published var setupStateText: String = "ペアリング待機は まだ"
@@ -20,15 +20,18 @@ final class GadgetRuntime: ObservableObject {
 
     init() {
         identity = GadgetIdentity.loadOrCreate()
-        isProvisioned = UserDefaults.standard.data(forKey: Self.provisionedKey) != nil
+        // 旧 UserDefaults 保存があれば Keychain へ移行する
+        _ = KeychainStore.migrateString(userDefaultsKey: Self.tokenKey, account: Self.tokenKey)
+        isProvisioned = KeychainStore.migrateData(
+            userDefaultsKey: Self.provisionedKey, account: Self.provisionedKey) != nil
         if isProvisioned {
             Task { await ensureConnected() }
         }
     }
 
     var sdkToken: String {
-        get { UserDefaults.standard.string(forKey: Self.tokenKey) ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: Self.tokenKey) }
+        get { KeychainStore.get(account: Self.tokenKey).flatMap { String(data: $0, encoding: .utf8) } ?? "" }
+        set { KeychainStore.set(Data(newValue.utf8), account: Self.tokenKey) }
     }
 
     /// セットアップ広告を開始する。トークン未設定でもペアリング自体は進む
@@ -88,7 +91,7 @@ final class GadgetRuntime: ObservableObject {
     @discardableResult
     func ensureConnected() async -> LinkClient? {
         if let linkClient { return linkClient }
-        guard let data = UserDefaults.standard.data(forKey: Self.provisionedKey),
+        guard let data = KeychainStore.get(account: Self.provisionedKey),
               let dict = try? JSONSerialization.jsonObject(with: data) as? [String: String],
               let accessToken = dict["access_token"], !accessToken.isEmpty
         else { return nil }
@@ -148,6 +151,36 @@ final class GadgetRuntime: ObservableObject {
             GadgetLog.shared.add("voice: 再送で 応答 ok (\(reply.count) 文字)")
             return reply
         }
+    }
+
+    /// 写真 (JPEG) を送って回答テキストを返す。接続が切れていたら
+    /// 音声と同じく1回だけ繋ぎ直して再送する。
+    func sendImage(_ jpegData: Data) async throws -> String {
+        GadgetLog.shared.add("image: 送信開始 (\(jpegData.count) bytes)")
+        do {
+            let reply = try await sendImageOnce(jpegData)
+            GadgetLog.shared.add("image: 応答 ok (\(reply.count) 文字)")
+            return reply
+        } catch {
+            GadgetLog.shared.add("image: 失敗 \(describe(error)) — 再接続して再送します")
+            linkClient?.disconnect()
+            linkClient = nil
+            let reply = try await sendImageOnce(jpegData)
+            GadgetLog.shared.add("image: 再送で 応答 ok (\(reply.count) 文字)")
+            return reply
+        }
+    }
+
+    private func sendImageOnce(_ jpegData: Data) async throws -> String {
+        guard let client = await ensureConnected() else {
+            throw NSError(domain: "GadgetRuntime", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: "ペアリング情報が まだ ありません",
+            ])
+        }
+        return try await client.sendImageAndWaitReply(
+            jpegData: jpegData,
+            question: "この写真に何が写っていますか？短く教えてください。",
+            sessionID: gadgetSessionID)
     }
 
     private func sendVoiceOnce(_ wavData: Data) async throws -> String {
@@ -237,7 +270,7 @@ final class GadgetRuntime: ObservableObject {
             "node_id": identity.nodeID,
         ]
         if let data = try? JSONSerialization.data(withJSONObject: dict) {
-            UserDefaults.standard.set(data, forKey: Self.provisionedKey)
+            KeychainStore.set(data, account: Self.provisionedKey)
         }
         isProvisioned = true
         setupStateText = "ペアリング完了! Muse へ接続します"

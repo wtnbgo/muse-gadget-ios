@@ -14,6 +14,7 @@ struct ContentView: View {
     @State private var state: FaceState = .idle
     @State private var latestReply: String = "まだ おへんじは ないよ。\n「はなす」を おして はなしかけてね。"
     @State private var showSettings = false
+    @State private var showCamera = false
     @StateObject private var runtime = GadgetRuntime()
     @StateObject private var recorder = VoiceRecorder()
 
@@ -41,31 +42,49 @@ struct ContentView: View {
                     .frame(height: 40)
                     .opacity(state == .listening ? 1 : 0)
 
-                // 最新の回答だけを大きく出す (履歴は持たない)
-                Text(latestReply)
-                    .font(.system(size: 20, weight: .medium, design: .rounded))
-                    .foregroundStyle(Color(red: 0.25, green: 0.22, blue: 0.20))
-                    .multilineTextAlignment(.center)
-                    .padding(16)
-                    .frame(maxWidth: .infinity)
-                    .background(
-                        RoundedRectangle(cornerRadius: 24)
-                            .fill(.white)
-                            .shadow(color: .black.opacity(0.06), radius: 8, y: 3)
-                    )
-                    .padding(.horizontal, 24)
+                // 最新の回答だけを大きく出す (履歴は持たない)。
+                // 長い回答はカードの中でスクロールできるようにする。
+                ScrollView {
+                    Text(latestReply)
+                        .font(.system(size: 20, weight: .medium, design: .rounded))
+                        .foregroundStyle(Color(red: 0.25, green: 0.22, blue: 0.20))
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        .padding(16)
+                }
+                .frame(maxHeight: 190)
+                .background(
+                    RoundedRectangle(cornerRadius: 24)
+                        .fill(.white)
+                        .shadow(color: .black.opacity(0.06), radius: 8, y: 3)
+                )
+                .padding(.horizontal, 24)
 
                 Spacer()
 
                 HStack(spacing: 20) {
-                    // カメラ (Phase 3 で実装)
-                    Button {
-                    } label: {
-                        Image(systemName: "camera.fill")
-                            .font(.system(size: 24))
-                            .frame(width: 64, height: 64)
-                            .background(Circle().fill(Color(red: 0.85, green: 0.95, blue: 0.90)))
-                            .foregroundStyle(Color(red: 0.25, green: 0.40, blue: 0.33))
+                    // 録音中は「やめる」(破棄)、それ以外はカメラ。
+                    if state == .listening {
+                        Button {
+                            cancelRecording()
+                        } label: {
+                            Text("やめる")
+                                .font(.system(size: 16, weight: .bold, design: .rounded))
+                                .frame(width: 64, height: 64)
+                                .background(Circle().fill(Color(red: 0.92, green: 0.92, blue: 0.90)))
+                                .foregroundStyle(Color(red: 0.45, green: 0.40, blue: 0.38))
+                        }
+                    } else {
+                        Button {
+                            showCamera = true
+                        } label: {
+                            Image(systemName: "camera.fill")
+                                .font(.system(size: 24))
+                                .frame(width: 64, height: 64)
+                                .background(Circle().fill(Color(red: 0.85, green: 0.95, blue: 0.90)))
+                                .foregroundStyle(Color(red: 0.25, green: 0.40, blue: 0.33))
+                        }
+                        .disabled(state == .thinking)
                     }
 
                     // はなす: タップで録音開始、もう一度タップで止めて送信
@@ -92,6 +111,15 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showSettings) {
             SettingsView(runtime: runtime)
+        }
+        .fullScreenCover(isPresented: $showCamera) {
+            CameraPicker { image in
+                showCamera = false
+                if let image, let jpeg = Self.jpegForSending(image) {
+                    Task { await sendPhoto(jpeg) }
+                }
+            }
+            .ignoresSafeArea()
         }
         .onAppear {
             recorder.onAutoStop = {
@@ -120,6 +148,48 @@ struct ContentView: View {
         case .thinking:
             break
         }
+    }
+
+    /// 録音を破棄して待機に戻る (送信しない)。
+    private func cancelRecording() {
+        _ = recorder.stop()
+        state = .idle
+    }
+
+    /// 撮った写真を送って回答をカードに出す (音声と同じ状態遷移)。
+    private func sendPhoto(_ jpeg: Data) async {
+        state = .thinking
+        do {
+            let reply = try await runtime.sendImage(jpeg)
+            latestReply = reply
+            state = .speaking
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                if state == .speaking { state = .idle }
+            }
+        } catch {
+            latestReply = "おへんじが もらえなかったよ。\n(\(error.localizedDescription))"
+            state = .idle
+        }
+    }
+
+    /// 送信用に長辺 1280px へ縮小し、2MiB に収まるまで JPEG 品質を落とす。
+    static func jpegForSending(_ image: UIImage) -> Data? {
+        var source = image
+        let maxSide: CGFloat = 1280
+        let longest = max(image.size.width, image.size.height)
+        if longest > maxSide {
+            let scale = maxSide / longest
+            let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+            let renderer = UIGraphicsImageRenderer(size: size)
+            source = renderer.image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+        }
+        var quality: CGFloat = 0.8
+        var data = source.jpegData(compressionQuality: quality)
+        while let d = data, d.count > 1_800_000, quality > 0.2 {
+            quality -= 0.15
+            data = source.jpegData(compressionQuality: quality)
+        }
+        return data
     }
 
     private func finishRecording() async {
@@ -396,6 +466,36 @@ struct SettingsView: View {
         }
         .padding(.top, 32)
         .padding(.bottom, 48)
+        }
+    }
+}
+
+/// 標準カメラ UI (UIImagePickerController) の SwiftUI ラッパー。
+struct CameraPicker: UIViewControllerRepresentable {
+    let onPick: (UIImage?) -> Void
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = UIImagePickerController.isSourceTypeAvailable(.camera) ? .camera : .photoLibrary
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ controller: UIImagePickerController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(onPick: onPick) }
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let onPick: (UIImage?) -> Void
+        init(onPick: @escaping (UIImage?) -> Void) { self.onPick = onPick }
+
+        func imagePickerController(_ picker: UIImagePickerController,
+                                   didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            onPick(info[.originalImage] as? UIImage)
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            onPick(nil)
         }
     }
 }
