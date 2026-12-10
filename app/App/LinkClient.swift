@@ -480,6 +480,14 @@ final class LinkClient {
         throw LinkError.badResponse
     }
 
+    /// URL のパスが画像拡張子で終わっているか (クエリは除いて判定)。
+    static func looksLikeImageURL(_ url: String) -> Bool {
+        let path = url.split(separator: "?").first.map(String.init) ?? url
+        let lower = path.lowercased()
+        return lower.hasSuffix(".png") || lower.hasSuffix(".jpg") || lower.hasSuffix(".jpeg")
+            || lower.hasSuffix(".webp") || lower.hasSuffix(".gif")
+    }
+
     /// 画像らしいバイト列か (PNG/JPEG/GIF/WebP のマジックで判定)。
     static func looksLikeImage(_ data: Data) -> Bool {
         guard data.count > 12 else { return false }
@@ -696,6 +704,14 @@ private final class ReplyCollector {
     /// または type が image) から base64 データと URL を拾う。
     private func scanForImages(_ value: Any) {
         if let dict = value as? [String: Any] {
+            // delta.presentation の data.url のように、画像 item の形をしていない
+            // URL でも、url 系キーで画像拡張子なら候補にする (2026-12-10 実測)。
+            for field in ["url", "download_url", "href"] {
+                if let url = dict[field] as? String, Self.looksLikeImageURL(url),
+                   !imageURLs.contains(url) {
+                    imageURLs.append(url)
+                }
+            }
             let mime = dict["mime_type"] as? String
             let type = dict["type"] as? String
             if (mime?.hasPrefix("image/") ?? false) || type == "image" {
