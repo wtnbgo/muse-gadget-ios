@@ -33,6 +33,10 @@ final class WakeWordListener: ObservableObject {
     private var retryCount = 0
     private var lastHeardLogAt: TimeInterval = 0
     private static let maxRetries = 3
+    /// セッションの世代。自分で終わらせたセッションの遅れて届くコールバック
+    /// (キャンセルはエラーとして届く) を無視するために使う。
+    private var generation = 0
+    private var sessionStartedAt: Date?
 
     /// 名前単体は「もちろん」等に誤反応するので、呼びかけ形だけを対象にする。
     /// 認識結果は「持ち」「餅」のような漢字やカタカナで返ることがあるので、
@@ -118,9 +122,12 @@ final class WakeWordListener: ObservableObject {
                 request.requiresOnDeviceRecognition = true
             }
             self.request = request
+            generation += 1
+            let gen = generation
+            sessionStartedAt = Date()
             task = recognizer.recognitionTask(with: request) { [weak self] result, error in
                 DispatchQueue.main.async {
-                    guard let self else { return }
+                    guard let self, gen == self.generation else { return }
                     if let result {
                         self.retryCount = 0
                         // 何が聞き取れているか分かるよう、部分結果を間引いて記録する
@@ -143,8 +150,16 @@ final class WakeWordListener: ObservableObject {
                         }
                     }
                     if error != nil {
+                        // 長く回った末のエラーはセッション寿命 (正常終了扱い)。
+                        // 失敗として数えると、45秒ごとの張り直しのたびに
+                        // 予算を食い潰して聞き取り係が死んでしまう。
+                        let elapsed = self.sessionStartedAt.map { Date().timeIntervalSince($0) } ?? 0
                         self.endSession()
                         guard self.wantListening else { return }
+                        if elapsed > 40 {
+                            self.scheduleRestart(delay: 0.4)
+                            return
+                        }
                         self.retryCount += 1
                         if self.retryCount <= Self.maxRetries {
                             GadgetLog.shared.add("wake: 認識エラー、再試行します (\(self.retryCount))")
@@ -190,6 +205,8 @@ final class WakeWordListener: ObservableObject {
     }
 
     private func endSession() {
+        generation += 1  // このセッションの遅延コールバックを無効化する
+        sessionStartedAt = nil
         restartTimer?.invalidate()
         restartTimer = nil
         if engine.isRunning { engine.stop() }
