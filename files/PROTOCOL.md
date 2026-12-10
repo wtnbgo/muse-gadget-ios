@@ -1,0 +1,154 @@
+# Muse Gadget プロトコル実装ノート (SE2 自作アプリ)
+
+公式 Gadget SDK のドキュメント (`protocols/`) と Linux 版 Python 実装を仕様として読み、
+iPhone SE2 向けに Swift で再実装した際の確定事項をまとめる。
+出典は公式リポジトリ `facebookincubator/muse-gadget-sdk` (ローカル clone: `sdk-src/`、
+本リポジトリには含めない)。「実測」と書いたものは SE2 実機 + 実アカウントで確認済み。
+
+最終更新: 2026-12-10
+
+## 0. 全体像
+
+```
+SE2 アプリ ──BLE──> Muse アプリ (iPhone 15)        … ペアリング/プロビジョニングのみ
+SE2 アプリ ──WSS+Noise──> hatch.metaaivm.com ──> ユーザーの Muse VM … 会話
+```
+
+- SDK トークン (`mgst_...`) は gadgets.muse.ai で発行。**アカウントに1つだけ**で、
+  最大50台のデバイスで共用する (機器別ではない。2026-12-09 ユーザー確認)。
+- ペアリングで得る資格情報 (access_token / refresh_token 等) がデバイス個別のもの。
+- アプリはフォアグラウンドの間だけ接続が生きる (iOS の制約)。
+
+## 1. Identity
+
+- ランダムなローカル MAC を1回生成して端末に保存し、ID を導く (公式 identity.py と同じ考え方)。
+  - `device_id` = `hatch-link:<mac>`
+  - `node_id` = `homelink-<mac 末尾6桁 (小文字)>`
+  - BLE 広告名 = `MuseGadget<mac 末尾6桁 (大文字)>`
+- アプリを削除すると保存データごと消え、再インストールで identity は再生成される (実測)。
+
+## 2. BLE セットアップサービス
+
+- Service UUID: `7FDD3D1C-38EA-46CF-8B46-314ECF5F240C`
+  - RX (書込): `4D593029-28A2-4A6E-A1F0-3C2D5E8F9B01`
+  - TX (通知/読取): `D75DC4CA-7B2B-4E9C-8F0A-1D2E3F4A5B6C`
+- iOS をペリフェラルにすると manufacturer data は載せられない。サービス UUID + ローカル名で
+  発見させる (公式の電話側アプリはこれで発見できる。実測)。
+- チャンク分割: 先頭バイト `0xFE`, index, total, fragment… の形式。
+  パケット最大は min(mtu-3, 160) バイト。
+- TX の Read は最後に送った平文ステータスを返す。
+
+### 2.1 平文アクション (暗号化なしで処理するもの)
+`pairing_client_hello` / `pairing_encrypted` / `get_device_info` / `get_version`
+
+### 2.2 device_info の契約 (門番ポイント — 実測で確定)
+
+返す JSON の主な項目: `type: "device_info"`, `node_id`, `version`, `firmware_version`,
+`build_sha`, `network_ready: true`, `device_id`, `mac`, `model: "hatch_link"`,
+`pairing_protocol: 5`, `pairing_auth: "none"`, `pairing_auth_epoch: 0`,
+`pairing_policy: "confirm_app"`。
+
+- **`wifi` フィールドは送らないこと。** 欠落は仕様上 `"required"` 扱いで、
+  Wi-Fi フロー形式のプロビジョニングになる (CYD と同じ)。
+- `wifi: "none"` を申告すると、Muse アプリはそのデバイスを musegadgets 基盤前提で判定し、
+  基盤を持たない自作デバイスは「設定する前にファームウェアをアップデートする必要があります」
+  と弾かれる (get_device_info のプローブだけで切断され、hello が来ない)。**実測で確定した
+  デバイス一覧に載らない問題の真因。**
+- バージョン申告は `1.0.0` に統一する (現行 SDK の `esp32/version.txt` と同じ)。
+  旧プレースホルダ `999.0.0` に揃えても警告は消えなかった。
+- 平文 `get_version` には `"version:1.0.0"` をステータスとして返す (ESP32 の ble_server.c と同形)。
+
+### 2.3 ペアリング (community pairing v5)
+
+フロー: `pairing_client_hello` → `pairing_ready` → (暗号化) `pairing_client_finished`
+→ ペアリング確定 → `pairing_confirmed` (SDK トークンを同梱) → (暗号化) `wifi_scan`
+→ (暗号化) `provision_v2` → ステータス `wifi_connecting` / `wifi_connected` / `auth_ok`。
+
+- 暗号: P-256 ECDH → トランスクリプトハッシュ → HKDF-SHA256 でセッション鍵導出 →
+  AES-256-GCM レコード。ポリシーは `confirm_app` (物理ボタン不要、アプリ側の同意で確定)。
+- **公式テストベクタ `linux/tests/vectors/link_pairing_v5.json` の全10項目と一致**を
+  Mac 上の検証ハーネス (`app/tools/PairingVectorTest`) で確認済み。
+- `wifi_scan` には公式 Linux 版と同じく
+  `{"ssid": "Use current connection", "rssi": -40, "secure": false}` を1件返す。
+  空リストだと Muse アプリの Wi-Fi 選択画面が先に進まない (実測)。
+  iOS 側に実 Wi-Fi 設定は無いので、provision_v2 の ssid/password は検証だけして捨てる。
+- provision_v2 の検証条件: ssid/password が文字列、access_token/refresh_token 非空、
+  token_type = "device"、api_url / api_url_v2 / noise_host が許可リスト内
+  (api: `https://api.muse.ai`, `https://hatch-api.meta.ai`)。
+- `auth_ok` を返したら約1秒後に BLE セットアップ窓口を閉じる (公式の終わり方)。
+  ペアリング完了後に Muse アプリ側が BLE を切るのは正常。
+
+## 3. VM への接続 (Noise over WebSocket)
+
+1. `GET {api_url_v2}/fetch_vms` — Bearer = ペアリングで得た access_token、
+   `X-API-Version: 1.0.0`。応答の各 VM: `vm_id`, `vm_name`, `vm_auth_token`,
+   `vm_ws_url` または `vm_url`, `is_default`。既定 VM を選ぶ。
+2. `wss://<noise_host>/v1/noise?vm_id=<vm_id>` へ WebSocket 接続 (Bearer = vm_auth_token)。
+   noise_host の既定は `hatch.metaaivm.com`。
+   - **vm_id のハイフンを %2D にエンコードしてはいけない** (サーバが VM を引けず
+     アップグレード拒否。実測)。公式 Python の quote safe 集合に合わせ、そのまま送る。
+3. Noise XX ハンドシェイク (initiator)。
+   - **nonce の IV は `0x00000000 || nonce` を big-endian で並べる。** 標準 Noise の
+     little-endian とは違う、公式実装独自の癖。公式 Python 実装 (NoiseXXResponder) との
+     相互検証ハーネス (`app/tools/NoiseCrossTest`) でハンドシェイク3メッセージ・
+     handshake hash・transport 復号まで一致確認済み。
+4. transport は最大 65489 バイトでチャンク分割/再組み立てする。
+   サービスフレーム (ApplicationRequest/Response, BodyChunk, Reset) の上に
+   ServiceRequest/Response を載せる最小 protobuf ワイヤ形式。service 値は daemon=0、gadget=6。
+
+## 4. link.register
+
+- control stream (`POST /api/gadget/control`, service=gadget) を開き、`link.register` を送って
+  ACK (status 200) を待つ。登録が完了するとサーバからエージェント名が配信される。
+- 送る内容の要点: `node_id`, `display_name: "MuseGadgetSE2"`, `platform: "ios"`,
+  `version: "1.0.0"`, `device_family: "gadget"`, `model_id: "iphone-se2-gadget"`,
+  `metadata.model_name: "iPhone SE2"`, `is_wakeup_supported: false`, `commands_v2`。
+  - `model_id` は `[a-z0-9-]{1,64}`、`muse-` 始まりは予約。`metadata.model_name` は印字可能 ASCII。
+- `commands_v2` には `device.guide` を登録し、invoke にはガイド本文で応答する。
+  それ以外の invoke と `link.unpaired` はログに残す (未実装コマンドの切り分け用)。
+- リンク解除 (unpaired) されると保存資格情報は失効し、自動接続が HTTP 401 になる (実測)。
+
+## 5. チャット
+
+- 送信: `POST /chat/stream`、購読: `POST /chat/subscribe` (NDJSON ストリーム)。
+  どちらも HTTP over Noise で送る。
+- ヘッダ: stream には `Content-Type: application/json`, `x-request-id: <UUID>`,
+  `x-app-id: musegadget`。subscribe には `Content-Type: application/json`,
+  `Accept: application/x-ndjson`。
+- **session_id は UUID 形式必須。** 固定文字列では subscribe / stream とも HTTP 400 (実測)。
+  端末に UUID を1つ保存して専用サイドチャットとして使い続ける。
+- 新規セッションへの subscribe は 404 になるため、公式 `send_and_wait` と同じ順序:
+  「先に購読を試す → 404 なら送信してチャットを作る → 購読し直す」。
+- 購読イベントは `{"type":"event","event":"<name>","payload":{...}}` 形式。
+  回答の組み立てに使うのは `delta.text_append` (本文の差分)、
+  `delta.message_done` / `message.assistant` (確定本文: display_text / content)。
+  payload の session_id が自分のセッションと一致するものだけ拾う。
+- テキスト送信の本文: `{message, output_modality: "text", device_id: <node_id>, session_id}`。
+- 音声ノート送信 (公式 send_voice 形式):
+  `{message, device_id, items: [{type: "file", mime_type: "audio/wav",
+  filename: "voice_note.wav", data_base64}], session_id}`。
+  WAV は最大 2MiB (16kHz/モノラル/16bit で約55秒が上限の目安)。
+  `output_modality: "text"` を明示しても受理され、テキスト回答が返る (実測)。
+- 画像送信 (公式 send_image 形式): items に image/jpeg 等の file を載せる (最大 2MiB)。
+  SE2 側は未実装 (Phase C)。
+- 音声回答: `output_modality: "voice"` を指定すると TTS ストリームで返る (未実装、Phase B)。
+
+## 6. 接続の寿命 (実測)
+
+- 登録完了後、しばらく (約90秒の事例) 放置するとサーバ側でソケットが切れており、
+  次の送信が "Socket is not connected" (ENOTCONN) で失敗する。
+- 現行の対策: 音声送信は失敗時にクライアントを捨てて再接続し、1回だけ再送する。
+  死活監視 (ハートビート) は未実装 — 公式 ESP32 はハートビートを状態表示に含むが、
+  この切断への直接の対策になるかは未検証 (Phase A の調査項目)。
+- refresh_token は保存のみで、ローテーションは未実装。
+
+## 7. 参考にした公式資料
+
+- `protocols/DEVICE.md` — 自作クライアントも契約に従うべき旨と全体契約。
+- `protocols/README.md` — device_info の項目仕様 (wifi の required/none/optional の定義を含む。
+  ただし「none は BLE-only/Zephyr 向け」の記述を鵜呑みにすると §2.2 の門番に当たる。
+  **成立している実機 (CYD) の申告を正とする**のが教訓)。
+- `protocols/VIDEO.md` — Muse/電話 → ガジェットへの映像配信。Vision 入力とは別物。
+- `linux/src/musegadget/` — pairing.py / ble_setup.py / link_client.py / muse_api.py /
+  muse_turn.py / noise/ が事実上の仕様。
+- `esp32/` — ble_server.c の get_version 応答や version.txt (1.0.0) を照合に使用。

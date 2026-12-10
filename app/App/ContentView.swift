@@ -1,0 +1,362 @@
+import AVKit
+import SwiftUI
+
+/// ホーム画面。中央に もち のアバター (お仕事中の動画)、下に大きな「はなす」ボタンと
+/// 最新の回答カードだけ。「はなす」はタップで録音開始、もう一度タップで送信する。
+struct ContentView: View {
+    enum FaceState: String {
+        case idle = "まってるよ"
+        case listening = "きいてるよ…"
+        case thinking = "かんがえ中…"
+        case speaking = "おへんじ"
+    }
+
+    @State private var state: FaceState = .idle
+    @State private var latestReply: String = "まだ おへんじは ないよ。\n「はなす」を おして はなしかけてね。"
+    @State private var showSettings = false
+    @StateObject private var runtime = GadgetRuntime()
+    @State private var recorder = VoiceRecorder()
+
+    var body: some View {
+        ZStack {
+            Color(red: 1.0, green: 0.98, blue: 0.93)
+                .ignoresSafeArea()
+
+            VStack(spacing: 16) {
+                Spacer()
+
+                // 今の もち のアバター (お仕事中の動画ループ) を出す。
+                // 長押しで設定画面を開くのは従来どおり。
+                AvatarImage()
+                    .frame(width: 200, height: 200)
+                    .onLongPressGesture { showSettings = true }
+
+                Text(state.rawValue)
+                    .font(.system(size: 20, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Color(red: 0.35, green: 0.28, blue: 0.25))
+
+                // 最新の回答だけを大きく出す (履歴は持たない)
+                Text(latestReply)
+                    .font(.system(size: 20, weight: .medium, design: .rounded))
+                    .foregroundStyle(Color(red: 0.25, green: 0.22, blue: 0.20))
+                    .multilineTextAlignment(.center)
+                    .padding(16)
+                    .frame(maxWidth: .infinity)
+                    .background(
+                        RoundedRectangle(cornerRadius: 24)
+                            .fill(.white)
+                            .shadow(color: .black.opacity(0.06), radius: 8, y: 3)
+                    )
+                    .padding(.horizontal, 24)
+
+                Spacer()
+
+                HStack(spacing: 20) {
+                    // カメラ (Phase 3 で実装)
+                    Button {
+                    } label: {
+                        Image(systemName: "camera.fill")
+                            .font(.system(size: 24))
+                            .frame(width: 64, height: 64)
+                            .background(Circle().fill(Color(red: 0.85, green: 0.95, blue: 0.90)))
+                            .foregroundStyle(Color(red: 0.25, green: 0.40, blue: 0.33))
+                    }
+
+                    // はなす: タップで録音開始、もう一度タップで止めて送信
+                    Button {
+                        Task { await talkButtonTapped() }
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: state == .listening ? "stop.fill" : "mic.fill")
+                            Text(state == .listening ? "とめる" : "はなす")
+                        }
+                        .font(.system(size: 24, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .frame(width: 190, height: 68)
+                        .background(Capsule().fill(
+                            state == .listening
+                                ? Color(red: 0.90, green: 0.30, blue: 0.35)
+                                : Color(red: 0.98, green: 0.55, blue: 0.60)))
+                        .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
+                    }
+                    .disabled(state == .thinking)
+                }
+                .padding(.bottom, 24)
+            }
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsView(runtime: runtime)
+        }
+        .onAppear {
+            recorder.onAutoStop = {
+                Task { @MainActor in
+                    if state == .listening { await finishRecording() }
+                }
+            }
+        }
+    }
+
+    private func talkButtonTapped() async {
+        switch state {
+        case .idle, .speaking:
+            guard await recorder.requestPermission() else {
+                latestReply = "マイクの しようが きょか されなかったよ。\nせっていで ゆうこうに してね。"
+                return
+            }
+            do {
+                try recorder.start()
+                state = .listening
+            } catch {
+                latestReply = "ろくおんを はじめられなかったよ。"
+            }
+        case .listening:
+            await finishRecording()
+        case .thinking:
+            break
+        }
+    }
+
+    private func finishRecording() async {
+        guard let wav = recorder.stop(), !wav.isEmpty else {
+            state = .idle
+            return
+        }
+        state = .thinking
+        do {
+            let reply = try await runtime.sendVoiceNote(wav)
+            latestReply = reply
+            state = .speaking
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                if state == .speaking { state = .idle }
+            }
+        } catch {
+            latestReply = "おへんじが もらえなかったよ。\n(\(error.localizedDescription))"
+            state = .idle
+        }
+    }
+}
+
+/// バンドルした現在のアバター (お仕事中バリアントの動画) を角丸カードでループ再生する。
+/// 動画が無い場合はポスター画像、それも無ければ従来の描画顔にフォールバックする。
+struct AvatarImage: View {
+    var body: some View {
+        Group {
+            if let url = Bundle.main.url(forResource: "avatar_working", withExtension: "mp4") {
+                LoopingVideoView(url: url)
+            } else if let path = Bundle.main.path(forResource: "avatar_working", ofType: "png"),
+                      let uiImage = UIImage(contentsOfFile: path) {
+                Image(uiImage: uiImage)
+                    .resizable()
+                    .scaledToFit()
+            } else {
+                MochiFace(state: .idle)
+            }
+        }
+        .background(Color.white)
+        .clipShape(RoundedRectangle(cornerRadius: 36))
+        .shadow(color: .black.opacity(0.08), radius: 10, y: 4)
+    }
+}
+
+/// 動画を無音ループ再生するだけのビュー。
+/// AVPlayerLooper は実機 (iOS 26.2) で makeUIView 内の生成がメインスレッドを
+/// 塞いで起動画面から進まなくなったため使わない。プレイヤー生成は初回描画の
+/// 後ろに回し、ループは終端通知で先頭へ戻して行う。
+struct LoopingVideoView: UIViewRepresentable {
+    let url: URL
+
+    func makeUIView(context: Context) -> PlayerLayerView {
+        let view = PlayerLayerView()
+        view.playerLayer.videoGravity = .resizeAspectFill
+        DispatchQueue.main.async { view.startLooping(url: url) }
+        return view
+    }
+
+    func updateUIView(_ uiView: PlayerLayerView, context: Context) {}
+
+    static func dismantleUIView(_ uiView: PlayerLayerView, coordinator: ()) {
+        uiView.stopLooping()
+    }
+
+    final class PlayerLayerView: UIView {
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+        private var player: AVPlayer?
+        private var endObserver: NSObjectProtocol?
+        private var statusObservation: NSKeyValueObservation?
+        private var loopCount = 0
+
+        func startLooping(url: URL) {
+            let item = AVPlayerItem(url: url)
+            let player = AVPlayer(playerItem: item)
+            player.isMuted = true
+            player.actionAtItemEnd = .none
+            // ローカルファイルなので、再生維持のための先読み待ちをしない
+            player.automaticallyWaitsToMinimizeStalling = false
+            endObserver = NotificationCenter.default.addObserver(
+                forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main
+            ) { [weak self, weak player] _ in
+                guard let player else { return }
+                // 既定トレランスの seek は着地点が曖昧で、終端付近に戻って
+                // 「一瞬動いて止まる」を繰り返すことがある。ゼロトレランスで
+                // 正確に先頭へ戻し、完了してから再生を再開する。
+                player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { finished in
+                    if finished { player.play() }
+                }
+                if let self, self.loopCount < 3 {
+                    self.loopCount += 1
+                    GadgetLog.shared.add("video: loop \(self.loopCount)")
+                }
+            }
+            // アイテムの準備ができてから再生する (準備前に play すると
+            // プレイヤーが止まったままになることがある)
+            statusObservation = item.observe(\.status, options: [.new]) { [weak player] item, _ in
+                if item.status == .readyToPlay { player?.play() }
+            }
+            self.player = player
+            playerLayer.player = player
+            if item.status == .readyToPlay { player.play() }
+        }
+
+        func stopLooping() {
+            if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+            endObserver = nil
+            statusObservation = nil
+            player?.pause()
+            player = nil
+        }
+    }
+}
+
+/// まるい餅の顔。状態で目と口が変わる。
+struct MochiFace: View {
+    var state: ContentView.FaceState
+
+    var body: some View {
+        ZStack {
+            // 餅の体
+            RoundedRectangle(cornerRadius: 70)
+                .fill(.white)
+                .shadow(color: .black.opacity(0.08), radius: 10, y: 4)
+
+            // ほっぺ
+            HStack(spacing: 74) {
+                Circle().fill(Color(red: 1.0, green: 0.78, blue: 0.80)).frame(width: 26, height: 26)
+                Circle().fill(Color(red: 1.0, green: 0.78, blue: 0.80)).frame(width: 26, height: 26)
+            }
+            .offset(y: 18)
+
+            // 目
+            HStack(spacing: 44) {
+                eye
+                eye
+            }
+            .offset(y: -8)
+
+            // 口
+            mouth
+                .offset(y: 24)
+        }
+    }
+
+    @ViewBuilder private var eye: some View {
+        switch state {
+        case .idle:
+            Capsule().fill(Color(red: 0.25, green: 0.22, blue: 0.20)).frame(width: 10, height: 16)
+        case .listening:
+            Circle().fill(Color(red: 0.25, green: 0.22, blue: 0.20)).frame(width: 14, height: 14)
+        case .thinking:
+            Capsule().fill(Color(red: 0.25, green: 0.22, blue: 0.20)).frame(width: 14, height: 6)
+        case .speaking:
+            Capsule().fill(Color(red: 0.25, green: 0.22, blue: 0.20)).frame(width: 10, height: 16)
+        }
+    }
+
+    @ViewBuilder private var mouth: some View {
+        switch state {
+        case .idle:
+            Image(systemName: "mouth")
+                .font(.system(size: 16))
+                .foregroundStyle(Color(red: 0.25, green: 0.22, blue: 0.20))
+        case .listening, .thinking:
+            Circle().fill(Color(red: 0.25, green: 0.22, blue: 0.20)).frame(width: 8, height: 8)
+        case .speaking:
+            Ellipse().fill(Color(red: 0.45, green: 0.25, blue: 0.25)).frame(width: 16, height: 20)
+        }
+    }
+}
+
+struct SettingsView: View {
+    @ObservedObject var runtime: GadgetRuntime
+    @ObservedObject private var log = GadgetLog.shared
+    @State private var token: String = ""
+
+    var body: some View {
+        ScrollView {
+        VStack(spacing: 20) {
+            Text("せってい")
+                .font(.system(size: 22, weight: .bold, design: .rounded))
+            Text("Muse Gadget の SDK トークン (mgst_...)")
+                .font(.system(size: 14, design: .rounded))
+                .foregroundStyle(.secondary)
+            SecureField("mgst_...", text: $token)
+                .textFieldStyle(.roundedBorder)
+                .padding(.horizontal, 24)
+            Button("ほぞんする") {
+                runtime.sdkToken = token
+                token = ""
+            }
+            .buttonStyle(.borderedProminent)
+            if !runtime.sdkToken.isEmpty {
+                Text("トークンは ほぞん ずみ")
+                    .font(.system(size: 14, design: .rounded))
+                    .foregroundStyle(.secondary)
+            }
+
+            Divider().padding(.horizontal, 24)
+
+            Text(runtime.setupStateText)
+                .font(.system(size: 15, design: .rounded))
+                .foregroundStyle(.secondary)
+            HStack(spacing: 16) {
+                Button("ペアリング待機を はじめる") {
+                    runtime.startSetupAdvertising()
+                }
+                .buttonStyle(.borderedProminent)
+                Button("とめる") {
+                    runtime.stopSetupAdvertising()
+                }
+                .buttonStyle(.bordered)
+            }
+            if runtime.isProvisioned {
+                Text("ペアリング情報は ほぞん ずみ")
+                    .font(.system(size: 14, design: .rounded))
+                    .foregroundStyle(.secondary)
+                Button("Muse と テスト会話する") {
+                    Task { await runtime.testChat() }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+
+            Divider().padding(.horizontal, 24)
+            Text("ログ (最新14行)")
+                .font(.system(size: 15, weight: .bold, design: .rounded))
+            VStack(alignment: .leading, spacing: 3) {
+                ForEach(Array(log.lines.suffix(14).enumerated()), id: \.offset) { _, line in
+                    Text(line)
+                        .font(.system(size: 11, design: .monospaced))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(.horizontal, 16)
+            Spacer()
+        }
+        .padding(.top, 32)
+        .padding(.bottom, 48)
+        }
+    }
+}
+
+#Preview {
+    ContentView()
+}

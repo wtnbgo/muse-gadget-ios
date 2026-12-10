@@ -1,0 +1,13 @@
+# 上流・参考リポジトリ (自作コードではないので含めない)
+sdk-src/
+ref-palagain/
+
+# 診断用ファイル (資格情報を含みうるため含めない)
+hidden_files/
+
+# ビルド成果物
+build/
+build-*/
+*.app.dSYM/
+
+.DS_Store

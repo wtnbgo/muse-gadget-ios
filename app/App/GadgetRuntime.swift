@@ -1,0 +1,194 @@
+import Foundation
+
+/// identity / BLE / セットアップ状態機械を束ねる実行時オブジェクト。
+/// PoC の間、トークンと資格情報は UserDefaults に置く (Keychain 化は TODO)。
+@MainActor
+final class GadgetRuntime: ObservableObject {
+    @Published var setupStateText: String = "ペアリング待機は まだ"
+    @Published var isProvisioned: Bool = false
+
+    let identity: GadgetIdentity
+    private var peripheral: GadgetPeripheral?
+    private var setup: GadgetSetup?
+    private var pairing: PairingSession?
+
+    private static let tokenKey = "sdkToken"
+    private static let provisionedKey = "provisionedCredentials"
+
+    init() {
+        identity = GadgetIdentity.loadOrCreate()
+        isProvisioned = UserDefaults.standard.data(forKey: Self.provisionedKey) != nil
+        if isProvisioned {
+            Task { await ensureConnected() }
+        }
+    }
+
+    var sdkToken: String {
+        get { UserDefaults.standard.string(forKey: Self.tokenKey) ?? "" }
+        set { UserDefaults.standard.set(newValue, forKey: Self.tokenKey) }
+    }
+
+    /// セットアップ広告を開始する。トークン未設定でもペアリング自体は進む
+    /// (公式どおり、トークンは pairing_confirmed に同梱されるだけ)。
+    func startSetupAdvertising() {
+        guard peripheral == nil else { return }
+        let pairing = PairingSession(identity: identity, sdkToken: sdkToken)
+        self.pairing = pairing
+        let peripheral = GadgetPeripheral(localName: identity.advertiseName)
+        self.peripheral = peripheral
+        let setup = GadgetSetup(
+            pairing: pairing, identity: identity,
+            transport: .init(
+                sendPackets: { [weak peripheral] packets in peripheral?.send(packets) },
+                mtu: { [weak peripheral] in peripheral?.mtu ?? 23 },
+                disconnect: { [weak peripheral] in peripheral?.disconnect() }))
+        setup.onProvisioned = { [weak self] credentials in
+            self?.saveProvisioned(credentials)
+        }
+        peripheral.onWrite = { [weak setup] packet in setup?.onWrite(packet) }
+        peripheral.onDisconnect = { [weak setup] in setup?.onDisconnect() }
+        peripheral.statusValue = { [weak setup] in setup?.lastPlaintextStatus }
+        self.setup = setup
+        peripheral.start()
+        setupStateText = "\(identity.advertiseName) で ペアリング待機中"
+    }
+
+    func stopSetupAdvertising() {
+        peripheral?.stop()
+        peripheral = nil
+        setup = nil
+        pairing = nil
+        setupStateText = "ペアリング待機は まだ"
+    }
+
+    private var linkClient: LinkClient?
+
+    /// 専用サイドチャットの ID。session_id は UUID 形式でないとサーバが
+    /// 400 を返す (実測)。一度発行したら端末に保存して使い続ける。
+    private var gadgetSessionID: String {
+        if let existing = UserDefaults.standard.string(forKey: "gadgetSessionID") {
+            return existing
+        }
+        let newID = UUID().uuidString.lowercased()
+        UserDefaults.standard.set(newID, forKey: "gadgetSessionID")
+        return newID
+    }
+
+    private func describe(_ error: Error) -> String {
+        if let linkError = error as? LinkClient.LinkError { return linkError.description }
+        return error.localizedDescription
+    }
+
+    /// 資格情報があれば VM へ接続して link.register まで済ませる。
+    /// ペアリング直後に Muse アプリが「デバイスがオンラインになったか」を
+    /// 待つため、プロビジョニング完了と起動時には自動で接続する。
+    @discardableResult
+    func ensureConnected() async -> LinkClient? {
+        if let linkClient { return linkClient }
+        guard let data = UserDefaults.standard.data(forKey: Self.provisionedKey),
+              let dict = try? JSONSerialization.jsonObject(with: data) as? [String: String],
+              let accessToken = dict["access_token"], !accessToken.isEmpty
+        else { return nil }
+        do {
+            let vms = try await LinkClient.fetchVMs(
+                apiBase: dict["api_url_v2"] ?? "", accessToken: accessToken)
+            GadgetLog.shared.add("link: VM 一覧 ok (\(vms.count)台)")
+            guard let vm = vms.first(where: { $0.isDefault }) ?? vms.first else {
+                setupStateText = "VM が みつかりませんでした"
+                return nil
+            }
+            let client = LinkClient()
+            client.nodeID = identity.nodeID
+            client.guide = """
+                # iPhone SE2 Muse Gadget
+
+                A self-built Muse gadget on an iPhone SE (2nd generation): a dedicated \
+                talk-to-Muse terminal with a big friendly face and one large talk button. \
+                It has no owner commands beyond device.guide; Muse reaches the owner \
+                through this device's chat. The app is connected only while in the foreground.
+                """
+            try await client.connect(noiseHost: dict["noise_host"] ?? "", vm: vm)
+            linkClient = client
+            GadgetLog.shared.add("link: 登録完了 (オンライン)")
+            setupStateText = "Muse に つながっています"
+            return client
+        } catch {
+            GadgetLog.shared.add("link: 接続失敗 \(describe(error))")
+            setupStateText = "接続で失敗: \(describe(error))"
+            return nil
+        }
+    }
+
+    /// ペアリング済み資格情報で自分の Muse に接続し、テストメッセージを1往復する。
+    /// 音声ノートを送って回答テキストを返す (ホーム画面の「はなす」用)。
+    /// 接続は放置するとサーバ側で切られていることがある (実測: 登録の約90秒後に
+    /// "Socket is not connected")。ensureConnected は既存クライアントを再利用する
+    /// だけなので、送信に失敗したら必ず繋ぎ直して1回だけ再送する。
+    func sendVoiceNote(_ wavData: Data) async throws -> String {
+        GadgetLog.shared.add("voice: 送信開始 (\(wavData.count) bytes)")
+        do {
+            let reply = try await sendVoiceOnce(wavData)
+            GadgetLog.shared.add("voice: 応答 ok (\(reply.count) 文字)")
+            return reply
+        } catch {
+            GadgetLog.shared.add("voice: 失敗 \(describe(error)) — 再接続して再送します")
+            linkClient?.disconnect()
+            linkClient = nil
+            let reply = try await sendVoiceOnce(wavData)
+            GadgetLog.shared.add("voice: 再送で 応答 ok (\(reply.count) 文字)")
+            return reply
+        }
+    }
+
+    private func sendVoiceOnce(_ wavData: Data) async throws -> String {
+        guard let client = await ensureConnected() else {
+            throw NSError(domain: "GadgetRuntime", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: setupStateText == "Muse に せつぞく中…"
+                    ? "ペアリング情報が まだ ありません" : setupStateText,
+            ])
+        }
+        return try await client.sendVoiceAndWaitReply(wavData: wavData, sessionID: gadgetSessionID)
+    }
+
+    func testChat() async {
+        setupStateText = "Muse に せつぞく中…"
+        guard let client = await ensureConnected() else {
+            if setupStateText == "Muse に せつぞく中…" {
+                setupStateText = "ペアリング情報が まだ ありません"
+            }
+            return
+        }
+        setupStateText = "とうろく完了、へんじを まっています…"
+        do {
+            let reply = try await client.sendChatAndWaitReply(
+                text: "こんにちは、もち。iPhone SE2 の自作ガジェットからのテストです。届いていたら短く返事して。",
+                sessionID: gadgetSessionID)
+            setupStateText = "おへんじ: \(reply.prefix(120))"
+        } catch {
+            setupStateText = "会話で失敗: \(describe(error))"
+        }
+    }
+
+    private func saveProvisioned(_ credentials: PairingSession.Credentials) {
+        let dict: [String: String] = [
+            "access_token": credentials.accessToken,
+            "refresh_token": credentials.refreshToken,
+            "username": credentials.username,
+            "api_url": credentials.apiURL,
+            "api_url_v2": credentials.apiURLv2,
+            "noise_host": credentials.noiseHost,
+            "node_id": identity.nodeID,
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: dict) {
+            UserDefaults.standard.set(data, forKey: Self.provisionedKey)
+        }
+        isProvisioned = true
+        setupStateText = "ペアリング完了! Muse へ接続します"
+        // Muse アプリはペアリング後に「新しいペアリングで」デバイスが
+        // オンラインになるのを待つ。古い接続が残っていると新しい資格情報で
+        // 登録し直さないので、必ず切ってから繋ぎ直す。
+        linkClient?.disconnect()
+        linkClient = nil
+        Task { await ensureConnected() }
+    }
+}
