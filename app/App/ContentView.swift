@@ -142,6 +142,14 @@ struct ContentView: View {
             }
             updateWakeListening()
         }
+        .onChange(of: showSettings) { _, open in
+            // 設定を開いている間 (とくに登録中) は聞き取り係とマイクを奪い合わない
+            if open {
+                wakeListener.stop()
+            } else {
+                updateWakeListening()
+            }
+        }
         .onChange(of: state) { _, _ in updateWakeListening() }
         .onChange(of: wakeWordEnabled) { _, _ in updateWakeListening() }
         .onChange(of: wakeName) { _, _ in
@@ -437,6 +445,12 @@ struct SettingsView: View {
     @State private var token: String = ""
     @AppStorage("wakeWordEnabled") private var wakeWordEnabled = false
     @AppStorage("wakeName") private var wakeName = "もち"
+    @AppStorage("wakeRegisteredFragmentsText") private var registeredText = ""
+    @StateObject private var enroller = WakeEnroller()
+
+    private var registeredList: [String] {
+        registeredText.split(separator: "\n").map(String.init)
+    }
 
     var body: some View {
         ScrollView {
@@ -517,6 +531,49 @@ struct SettingsView: View {
                 Text("あなたの Muse の なまえに あわせてね。")
                     .font(.system(size: 12, design: .rounded))
                     .foregroundStyle(.secondary)
+            }
+            if wakeWordEnabled {
+                if enroller.isRunning {
+                    Text(enroller.statusText)
+                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                    if !enroller.collected.isEmpty {
+                        Text("とれた ことば: \(enroller.collected.joined(separator: "、"))")
+                            .font(.system(size: 12, design: .rounded))
+                            .foregroundStyle(.secondary)
+                    }
+                    Button("やめる") { enroller.cancel() }
+                        .buttonStyle(.bordered)
+                } else {
+                    Button("よびかけを とうろくする") {
+                        enroller.onFinish = { fragments in
+                            if !fragments.isEmpty {
+                                registeredText = fragments.joined(separator: "\n")
+                            }
+                        }
+                        Task {
+                            if await WakeWordListener.requestAuthorization() {
+                                enroller.start()
+                            }
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    Text("『ねえ \(wakeName)』とだけ、3回 呼んでください。\nききとった とおりの ことばを おぼえます。")
+                        .font(.system(size: 12, design: .rounded))
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                    if !registeredList.isEmpty {
+                        Text("とうろくずみ: \(registeredList.joined(separator: "、"))")
+                            .font(.system(size: 12, design: .rounded))
+                            .foregroundStyle(.secondary)
+                        Button("とうろくを クリア") { registeredText = "" }
+                            .font(.system(size: 12, design: .rounded))
+                    }
+                    if !enroller.statusText.isEmpty {
+                        Text(enroller.statusText)
+                            .font(.system(size: 12, design: .rounded))
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
             Text("アプリを ひらいている あいだだけ、よびかけを まちます。\nきこえたら そのまま ろくおんが はじまります。\nでんちの へりは はやくなります。")
                 .font(.system(size: 12, design: .rounded))

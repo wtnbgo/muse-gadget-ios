@@ -52,6 +52,10 @@ final class WakeWordListener: ObservableObject {
             ["ねえ\(v)", "ねぇ\(v)", "\(v)さん", "おーい\(v)", "\(v)きいて"]
         }
         if name == "もち" { fragments += ["お餅"] }
+        // ユーザーが登録した呼びかけ (認識器の聞き取りそのまま) を追加する
+        let registered = (UserDefaults.standard.string(forKey: Self.registeredKey) ?? "")
+            .split(separator: "\n").map(String.init).filter { !$0.isEmpty }
+        fragments += registered
         return fragments
     }
 
@@ -227,6 +231,9 @@ final class WakeWordListener: ObservableObject {
         return keywords.contains { normalized.contains($0) }
     }
 
+    /// 登録済み呼びかけ断片の保存キー (設定画面と共有)。
+    static let registeredKey = "wakeRegisteredFragmentsText"
+
     static func normalize(_ text: String) -> String {
         // カタカナはひらがなに寄せてから、空白と句読点を落とす
         let kana = text.unicodeScalars.map { scalar -> Character in
@@ -237,5 +244,126 @@ final class WakeWordListener: ObservableObject {
             return Character(scalar)
         }
         return String(kana).filter { !$0.isWhitespace && !"、。,!！?？".contains($0) }
+    }
+}
+
+/// よびかけ登録: ユーザーに呼びかけだけを数回言ってもらい、認識器が
+/// 実際にどう聞き取るかをそのまま登録する (表記ゆれへの個人最適化)。
+/// 1回ごとにセッションを張り、最終結果 (または無音での打ち切り) を
+/// 正規化して集める。集めた断片は WakeWordListener の一致対象に足される。
+final class WakeEnroller: ObservableObject {
+    @Published private(set) var isRunning = false
+    @Published private(set) var statusText = ""
+    @Published private(set) var collected: [String] = []
+
+    var onFinish: (([String]) -> Void)?
+
+    private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "ja-JP"))
+    private let engine = AVAudioEngine()
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var task: SFSpeechRecognitionTask?
+    private var generation = 0
+    private var bestText = ""
+    private var watchdog: DispatchWorkItem?
+    private var targetSamples = 3
+
+    func start(samples: Int = 3) {
+        collected = []
+        targetSamples = samples
+        isRunning = true
+        runSample()
+    }
+
+    func cancel() {
+        teardown()
+        isRunning = false
+        statusText = ""
+    }
+
+    private func runSample() {
+        guard isRunning else { return }
+        statusText = "よびかけだけを 言ってください (\(collected.count + 1)/\(targetSamples))"
+        bestText = ""
+        guard let recognizer, recognizer.isAvailable else { finish(); return }
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+            try session.setActive(true, options: .notifyOthersOnDeactivation)
+            let request = SFSpeechAudioBufferRecognitionRequest()
+            request.shouldReportPartialResults = true
+            if recognizer.supportsOnDeviceRecognition {
+                request.requiresOnDeviceRecognition = true
+            }
+            self.request = request
+            generation += 1
+            let gen = generation
+            task = recognizer.recognitionTask(with: request) { [weak self] result, error in
+                DispatchQueue.main.async {
+                    guard let self, gen == self.generation else { return }
+                    if let result {
+                        self.bestText = result.bestTranscription.formattedString
+                        if result.isFinal {
+                            self.completeSample()
+                            return
+                        }
+                        self.armWatchdog(seconds: 2.0)
+                    }
+                    if error != nil { self.completeSample() }
+                }
+            }
+            let input = engine.inputNode
+            input.removeTap(onBus: 0)
+            input.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak request] buffer, _ in
+                request?.append(buffer)
+            }
+            engine.prepare()
+            try engine.start()
+            armWatchdog(seconds: 7.0)
+        } catch {
+            finish()
+        }
+    }
+
+    /// 一定時間、新しい部分結果が来なければ、その時点の最良を1件として確定する。
+    private func armWatchdog(seconds: TimeInterval) {
+        watchdog?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.completeSample() }
+        watchdog = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    }
+
+    private func completeSample() {
+        teardown()
+        let fragment = WakeWordListener.normalize(bestText)
+        if !fragment.isEmpty, fragment.count <= 14, !collected.contains(fragment) {
+            collected.append(fragment)
+        }
+        if collected.count >= targetSamples {
+            finish()
+        } else {
+            // 終了と再開の間に間を空ける (オーディオ再起動の作法)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                self?.runSample()
+            }
+        }
+    }
+
+    private func finish() {
+        teardown()
+        isRunning = false
+        statusText = collected.isEmpty ? "とうろくできませんでした" : "とうろくしました"
+        onFinish?(collected)
+    }
+
+    private func teardown() {
+        generation += 1
+        watchdog?.cancel()
+        watchdog = nil
+        if engine.isRunning { engine.stop() }
+        engine.inputNode.removeTap(onBus: 0)
+        request?.endAudio()
+        task?.cancel()
+        request = nil
+        task = nil
     }
 }
