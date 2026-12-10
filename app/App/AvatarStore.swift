@@ -58,4 +58,15 @@ enum AvatarStore {
         guard data() != nil, let last = lastSync else { return true }
         return Date().timeIntervalSince(last) > 24 * 3600
     }
+
+    /// 同期した静止画・全バリアント動画・同期記録を消す (NOIMAGE に戻す)。
+    /// アプリを消さずに初回状態を再現するための操作。ペアリング情報には触れない。
+    static func clearAll() {
+        try? FileManager.default.removeItem(at: fileURL)
+        for variant in usedVariants {
+            try? FileManager.default.removeItem(at: videoFileURL(variant: variant))
+        }
+        UserDefaults.standard.removeObject(forKey: lastSyncKey)
+        UserDefaults.standard.removeObject(forKey: lastStillURLKey)
+    }
 }

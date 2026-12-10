@@ -183,6 +183,13 @@ final class GadgetRuntime: ObservableObject {
             sessionID: gadgetSessionID)
     }
 
+    /// 同期したアバターを消して NOIMAGE に戻す (設定画面から手動実行)。
+    func clearAvatar() {
+        AvatarStore.clearAll()
+        avatarRevision += 1
+        GadgetLog.shared.add("avatar: 同期分を消去 (NOIMAGE に戻しました)")
+    }
+
     /// 音声お返事のイベント形を調べる probe (設定画面から手動実行)。
     func probeVoice() async {
         guard let client = await ensureConnected() else {

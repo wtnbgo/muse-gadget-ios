@@ -322,7 +322,11 @@ struct AvatarImage: View {
             urls[variant] = AvatarStore.videoFileURL(variant: variant)
         }
         videoURLs = urls
-        guard let data = AvatarStore.data(), let image = UIImage(data: data) else { return }
+        // 消去されたら表示も落とす (残像を出さない)
+        guard let data = AvatarStore.data(), let image = UIImage(data: data) else {
+            syncedImage = nil
+            return
+        }
         syncedImage = image
         withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {
             bob = true
@@ -518,6 +522,10 @@ struct SettingsView: View {
                 .buttonStyle(.borderedProminent)
                 Button("アバターを 同期する") {
                     Task { await runtime.syncAvatar() }
+                }
+                .buttonStyle(.bordered)
+                Button("同期したアバターを けす") {
+                    runtime.clearAvatar()
                 }
                 .buttonStyle(.bordered)
                 Button("お返事の声を しらべる") {
