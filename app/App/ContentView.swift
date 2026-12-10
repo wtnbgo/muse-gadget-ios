@@ -481,6 +481,18 @@ struct SettingsView: View {
     @ObservedObject private var log = GadgetLog.shared
     @State private var token: String = ""
     @State private var showGuideInSettings = false
+    /// 実行中のボタン操作名 (押下フィードバック用)。非 nil の間は進捗を出す。
+    @State private var busyLabel: String?
+    @State private var clearedFlash = false
+
+    /// 時間のかかるボタンを、進捗表示つきで実行する。
+    private func runBusy(_ label: String, _ action: @escaping () async -> Void) {
+        busyLabel = label
+        Task {
+            await action()
+            busyLabel = nil
+        }
+    }
     @AppStorage("wakeWordEnabled") private var wakeWordEnabled = false
     @AppStorage("wakeName") private var wakeName = "もち"
     @AppStorage("wakeRegisteredFragmentsText") private var registeredText = ""
@@ -537,21 +549,41 @@ struct SettingsView: View {
                     .font(.system(size: 14, design: .rounded))
                     .foregroundStyle(.secondary)
                 Button("Muse と テスト会話する") {
-                    Task { await runtime.testChat() }
+                    runBusy("テスト会話") { await runtime.testChat() }
                 }
                 .buttonStyle(.borderedProminent)
+                .disabled(busyLabel != nil)
                 Button("アバターを 同期する") {
-                    Task { await runtime.syncAvatar() }
+                    runBusy("アバター同期") { await runtime.syncAvatar() }
                 }
                 .buttonStyle(.bordered)
+                .disabled(busyLabel != nil)
                 Button("同期したアバターを けす") {
                     runtime.clearAvatar()
+                    clearedFlash = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { clearedFlash = false }
                 }
                 .buttonStyle(.bordered)
                 Button("お返事の声を しらべる") {
-                    Task { await runtime.probeVoice() }
+                    runBusy("お返事の声の probe") { await runtime.probeVoice() }
                 }
                 .buttonStyle(.bordered)
+                .disabled(busyLabel != nil)
+                // 押したことが分かるように、実行中はその場で進捗を出す
+                if let busyLabel {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text(LocalizedStringKey(busyLabel))
+                        Text("を しています…")
+                    }
+                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                    .foregroundStyle(Color(red: 0.85, green: 0.35, blue: 0.40))
+                }
+                if clearedFlash {
+                    Text("けしました")
+                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                        .foregroundStyle(Color(red: 0.85, green: 0.35, blue: 0.40))
+                }
                 if !runtime.avatarSyncText.isEmpty {
                     Text(runtime.avatarSyncText)
                         .font(.system(size: 14, design: .rounded))
