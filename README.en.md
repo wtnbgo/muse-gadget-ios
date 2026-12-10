@@ -80,4 +80,4 @@ camera questions.
 
 ## License
 
-To be decided (see the LICENSE file).
+MIT License (see the LICENSE file).

@@ -51,7 +51,7 @@
 
 ### Phase 1 (Model API) の構成
 
-- **アプリ**: SwiftUI、iOS 17+ ターゲット (SE2 は iOS 26 まで対応。開発機 Mac mini は Xcode 26.3 / 接続確認済み 100.118.35.66)
+- **アプリ**: SwiftUI、iOS 17+ ターゲット (SE2 は iOS 26 まで対応。開発機 Mac は Xcode 26.3)
 - **通信**: `POST https://api.meta.ai/v1/chat/completions`、OpenAI 互換、SSE ストリーミング表示。モデルは `muse-spark-1.3` (安価・高速。必要なら Wonder に切替)
 - **認証**: dev.meta.ai で発行する API キーをアプリの Keychain に保存 (設定画面で貼る。コードに埋め込まない)
 - **会話**: Model API は無記憶なので、履歴はアプリ側で保持して毎回送る (端末内のみ保存)

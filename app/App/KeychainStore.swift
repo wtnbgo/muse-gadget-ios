@@ -5,7 +5,7 @@ import Security
 /// 初期の PoC では UserDefaults に置いていたので、読み出し時に移行する
 /// (移行したら旧値は消す。診断で prefs を吸い出しても資格情報は出てこない)。
 enum KeychainStore {
-    private static let service = "com.wtnbgo.musegadgetse2"
+    private static let service = Bundle.main.bundleIdentifier ?? "musegadgetse2"
 
     static func set(_ data: Data, account: String) {
         let query: [String: Any] = [
