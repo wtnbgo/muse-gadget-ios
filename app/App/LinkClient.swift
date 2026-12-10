@@ -630,6 +630,11 @@ private final class ReplyCollector {
             seenEventNames.insert(name)
             GadgetLog.shared.add("probe: event \(name)")
         }
+        // delta.presentation の中身は SDK 資料に無いので、構造をそのまま残す
+        // (文字列は URL らしいものだけ短く出す。認証情報らしきキーは伏せる)。
+        if probeEvents, name == "delta.presentation" {
+            GadgetLog.shared.add("probe: presentation \(Self.describe(payload))")
+        }
         // probe (アバター同期の調査): 最初の assistant メッセージの構造だけを残す
         if name == "message.assistant", !ReplyCollector.probedAssistant {
             ReplyCollector.probedAssistant = true
@@ -661,6 +666,30 @@ private final class ReplyCollector {
         default:
             break
         }
+    }
+
+    /// 診断用に JSON の構造を短く文字列化する。
+    static func describe(_ value: Any, depth: Int = 0) -> String {
+        if let dict = value as? [String: Any] {
+            if depth > 3 { return "{…}" }
+            let parts = dict.keys.sorted().map { key -> String in
+                let v = dict[key]!
+                if key.contains("token") || key.contains("secret") || key.contains("base64") {
+                    return "\(key):<hidden>"
+                }
+                return "\(key):\(describe(v, depth: depth + 1))"
+            }
+            return "{\(parts.joined(separator: ","))}"
+        }
+        if let array = value as? [Any] {
+            if depth > 3 || array.isEmpty { return "[\(array.count)]" }
+            return "[\(describe(array[0], depth: depth + 1)),…\(array.count)]"
+        }
+        if let string = value as? String {
+            if string.contains("://") { return String(string.prefix(110)) }
+            return "str(\(string.count))"
+        }
+        return "\(value)"
     }
 
     /// イベント JSON を再帰的に走査し、画像らしい item (mime_type が image/*
