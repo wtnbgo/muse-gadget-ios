@@ -140,6 +140,10 @@ struct ContentView: View {
                     if state == .idle { await startRecording() }
                 }
             }
+            if !WakeFeature.isEnabled, wakeWordEnabled {
+                // 封印: 保存済みの ON 設定を落として、聞き取りが残らないようにする
+                wakeWordEnabled = false
+            }
             updateWakeListening()
         }
         .onChange(of: showSettings) { _, open in
@@ -192,7 +196,7 @@ struct ContentView: View {
     /// 録音・送信・お返事の間はマイクが競合するので止める。
     private func updateWakeListening() {
         wakeListener.wakeName = wakeName
-        if wakeWordEnabled, state == .idle {
+        if WakeFeature.isEnabled, wakeWordEnabled, state == .idle {
             wakeListener.start()
         } else {
             wakeListener.stop()
@@ -508,6 +512,8 @@ struct SettingsView: View {
                 }
             }
 
+            // よびかけ設定は封印中は出さない (WakeFeature.isEnabled で切替)
+            if WakeFeature.isEnabled {
             Divider().padding(.horizontal, 24)
 
             Toggle(isOn: $wakeWordEnabled) {
@@ -579,6 +585,7 @@ struct SettingsView: View {
                 .font(.system(size: 12, design: .rounded))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
+            }
 
             Divider().padding(.horizontal, 24)
             Text("ログ (最新14行)")
