@@ -15,7 +15,7 @@ struct ContentView: View {
     @State private var latestReply: String = "まだ おへんじは ないよ。\n「はなす」を おして はなしかけてね。"
     @State private var showSettings = false
     @StateObject private var runtime = GadgetRuntime()
-    @State private var recorder = VoiceRecorder()
+    @StateObject private var recorder = VoiceRecorder()
 
     var body: some View {
         ZStack {
@@ -34,6 +34,12 @@ struct ContentView: View {
                 Text(state.rawValue)
                     .font(.system(size: 20, weight: .semibold, design: .rounded))
                     .foregroundStyle(Color(red: 0.35, green: 0.28, blue: 0.25))
+
+                // 録音中だけ入力レベルの波形を出す (声が入っているか目で分かるように)。
+                // 高さは固定して、表示の有無でレイアウトが跳ねないようにする。
+                WaveformView(levels: recorder.levels)
+                    .frame(height: 40)
+                    .opacity(state == .listening ? 1 : 0)
 
                 // 最新の回答だけを大きく出す (履歴は持たない)
                 Text(latestReply)
@@ -354,6 +360,23 @@ struct SettingsView: View {
         .padding(.top, 32)
         .padding(.bottom, 48)
         }
+    }
+}
+
+/// 録音レベルの波形 (直近40点 ≒ 2秒分を縦バーで流す)。
+struct WaveformView: View {
+    let levels: [CGFloat]
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(0..<40, id: \.self) { index in
+                let level: CGFloat = index < levels.count ? levels[index] : 0
+                Capsule()
+                    .fill(Color(red: 0.90, green: 0.30, blue: 0.35).opacity(0.85))
+                    .frame(width: 4, height: 4 + level * 32)
+            }
+        }
+        .animation(.easeOut(duration: 0.08), value: levels)
     }
 }
 
