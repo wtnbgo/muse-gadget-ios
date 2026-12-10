@@ -21,8 +21,16 @@ final class WakeWordListener: ObservableObject {
     private var restartTimer: Timer?
     private var wantListening = false
 
-    /// 「もち」単体は「もちろん」等に誤反応するので、呼びかけ形だけを対象にする。
-    private static let keywords = ["ねえもち", "ねぇもち", "もちさん", "おーいもち", "もちきいて"]
+    /// 呼びかける相手の名前。プロトコル経由では Muse の名前は伝わって
+    /// こないので、使う人の設定に合わせる (既定は「もち」)。
+    var wakeName: String = "もち"
+
+    /// 名前単体は「もちろん」等に誤反応するので、呼びかけ形だけを対象にする。
+    private var keywords: [String] {
+        let name = Self.normalize(wakeName)
+        guard !name.isEmpty else { return [] }
+        return ["ねえ\(name)", "ねぇ\(name)", "\(name)さん", "おーい\(name)", "\(name)きいて"]
+    }
 
     static func requestAuthorization() async -> Bool {
         let status = await withCheckedContinuation { (cont: CheckedContinuation<SFSpeechRecognizerAuthorizationStatus, Never>) in
@@ -56,7 +64,7 @@ final class WakeWordListener: ObservableObject {
             task = recognizer.recognitionTask(with: request) { [weak self] result, error in
                 DispatchQueue.main.async {
                     guard let self else { return }
-                    if let result, Self.matches(result.bestTranscription.formattedString) {
+                    if let result, self.matches(result.bestTranscription.formattedString) {
                         GadgetLog.shared.add("wake: キーワードを検出")
                         self.stop()
                         self.onWake?()
@@ -100,8 +108,12 @@ final class WakeWordListener: ObservableObject {
         isListening = false
     }
 
-    static func matches(_ text: String) -> Bool {
-        let normalized = text.filter { !$0.isWhitespace && !"、。,!！?？".contains($0) }
+    private func matches(_ text: String) -> Bool {
+        let normalized = Self.normalize(text)
         return keywords.contains { normalized.contains($0) }
+    }
+
+    static func normalize(_ text: String) -> String {
+        text.filter { !$0.isWhitespace && !"、。,!！?？".contains($0) }
     }
 }

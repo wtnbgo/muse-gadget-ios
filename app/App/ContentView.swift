@@ -19,6 +19,7 @@ struct ContentView: View {
     @StateObject private var recorder = VoiceRecorder()
     @StateObject private var wakeListener = WakeWordListener()
     @AppStorage("wakeWordEnabled") private var wakeWordEnabled = false
+    @AppStorage("wakeName") private var wakeName = "もち"
 
     var body: some View {
         ZStack {
@@ -138,6 +139,10 @@ struct ContentView: View {
         }
         .onChange(of: state) { _, _ in updateWakeListening() }
         .onChange(of: wakeWordEnabled) { _, _ in updateWakeListening() }
+        .onChange(of: wakeName) { _, _ in
+            wakeListener.stop()
+            updateWakeListening()
+        }
     }
 
     private func talkButtonTapped() async {
@@ -168,6 +173,7 @@ struct ContentView: View {
     /// キーワード待機の有効/無効と画面状態に合わせて聞き取り係を動かす。
     /// 録音・送信・お返事の間はマイクが競合するので止める。
     private func updateWakeListening() {
+        wakeListener.wakeName = wakeName
         if wakeWordEnabled, state == .idle {
             wakeListener.start()
         } else {
@@ -420,6 +426,7 @@ struct SettingsView: View {
     @ObservedObject private var log = GadgetLog.shared
     @State private var token: String = ""
     @AppStorage("wakeWordEnabled") private var wakeWordEnabled = false
+    @AppStorage("wakeName") private var wakeName = "もち"
 
     var body: some View {
         ScrollView {
@@ -479,7 +486,9 @@ struct SettingsView: View {
 
             Divider().padding(.horizontal, 24)
 
-            Toggle("『ねえ もち』で よびかけ", isOn: $wakeWordEnabled)
+            Toggle(isOn: $wakeWordEnabled) {
+                Text("『ねえ \(wakeName)』で よびかけ")
+            }
                 .font(.system(size: 15, design: .rounded))
                 .padding(.horizontal, 40)
                 .onChange(of: wakeWordEnabled) { _, newValue in
@@ -487,6 +496,18 @@ struct SettingsView: View {
                         Task { _ = await WakeWordListener.requestAuthorization() }
                     }
                 }
+            if wakeWordEnabled {
+                HStack(spacing: 10) {
+                    Text("よびかけの なまえ")
+                        .font(.system(size: 14, design: .rounded))
+                    TextField("もち", text: $wakeName)
+                        .textFieldStyle(.roundedBorder)
+                }
+                .padding(.horizontal, 40)
+                Text("あなたの Muse の なまえに あわせてね。")
+                    .font(.system(size: 12, design: .rounded))
+                    .foregroundStyle(.secondary)
+            }
             Text("アプリを ひらいている あいだだけ、よびかけを まちます。\nきこえたら そのまま ろくおんが はじまります。\nでんちの へりは はやくなります。")
                 .font(.system(size: 12, design: .rounded))
                 .foregroundStyle(.secondary)
