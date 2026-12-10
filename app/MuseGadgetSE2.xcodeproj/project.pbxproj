@@ -149,6 +149,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Muse と ペアリングするために Bluetooth を つかいます";
 				INFOPLIST_KEY_NSCameraUsageDescription = "もちに 見せたいものを とるために カメラを つかいます";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "『ねえ もち』の よびかけを ききとるために おんせいにんしきを つかいます";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "もちに はなしかけるために マイクを つかいます";
 				INFOPLIST_KEY_UILaunchStoryboardName = LaunchScreen;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -172,6 +173,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Muse と ペアリングするために Bluetooth を つかいます";
 				INFOPLIST_KEY_NSCameraUsageDescription = "もちに 見せたいものを とるために カメラを つかいます";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "『ねえ もち』の よびかけを ききとるために おんせいにんしきを つかいます";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "もちに はなしかけるために マイクを つかいます";
 				INFOPLIST_KEY_UILaunchStoryboardName = LaunchScreen;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;

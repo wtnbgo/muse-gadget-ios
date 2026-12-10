@@ -17,6 +17,8 @@ struct ContentView: View {
     @State private var showCamera = false
     @StateObject private var runtime = GadgetRuntime()
     @StateObject private var recorder = VoiceRecorder()
+    @StateObject private var wakeListener = WakeWordListener()
+    @AppStorage("wakeWordEnabled") private var wakeWordEnabled = false
 
     var body: some View {
         ZStack {
@@ -127,26 +129,49 @@ struct ContentView: View {
                     if state == .listening { await finishRecording() }
                 }
             }
+            wakeListener.onWake = {
+                Task { @MainActor in
+                    if state == .idle { await startRecording() }
+                }
+            }
+            updateWakeListening()
         }
+        .onChange(of: state) { _, _ in updateWakeListening() }
+        .onChange(of: wakeWordEnabled) { _, _ in updateWakeListening() }
     }
 
     private func talkButtonTapped() async {
         switch state {
         case .idle, .speaking:
-            guard await recorder.requestPermission() else {
-                latestReply = "マイクの しようが きょか されなかったよ。\nせっていで ゆうこうに してね。"
-                return
-            }
-            do {
-                try recorder.start()
-                state = .listening
-            } catch {
-                latestReply = "ろくおんを はじめられなかったよ。"
-            }
+            await startRecording()
         case .listening:
             await finishRecording()
         case .thinking:
             break
+        }
+    }
+
+    /// 録音開始 (ボタンとキーワード呼びかけの共通経路)。
+    private func startRecording() async {
+        guard await recorder.requestPermission() else {
+            latestReply = "マイクの しようが きょか されなかったよ。\nせっていで ゆうこうに してね。"
+            return
+        }
+        do {
+            try recorder.start()
+            state = .listening
+        } catch {
+            latestReply = "ろくおんを はじめられなかったよ。"
+        }
+    }
+
+    /// キーワード待機の有効/無効と画面状態に合わせて聞き取り係を動かす。
+    /// 録音・送信・お返事の間はマイクが競合するので止める。
+    private func updateWakeListening() {
+        if wakeWordEnabled, state == .idle {
+            wakeListener.start()
+        } else {
+            wakeListener.stop()
         }
     }
 
@@ -394,6 +419,7 @@ struct SettingsView: View {
     @ObservedObject var runtime: GadgetRuntime
     @ObservedObject private var log = GadgetLog.shared
     @State private var token: String = ""
+    @AppStorage("wakeWordEnabled") private var wakeWordEnabled = false
 
     var body: some View {
         ScrollView {
@@ -450,6 +476,21 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+
+            Divider().padding(.horizontal, 24)
+
+            Toggle("『ねえ もち』で よびかけ", isOn: $wakeWordEnabled)
+                .font(.system(size: 15, design: .rounded))
+                .padding(.horizontal, 40)
+                .onChange(of: wakeWordEnabled) { _, newValue in
+                    if newValue {
+                        Task { _ = await WakeWordListener.requestAuthorization() }
+                    }
+                }
+            Text("アプリを ひらいている あいだだけ、よびかけを まちます。\nきこえたら そのまま ろくおんが はじまります。\nでんちの へりは はやくなります。")
+                .font(.system(size: 12, design: .rounded))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
 
             Divider().padding(.horizontal, 24)
             Text("ログ (最新14行)")
