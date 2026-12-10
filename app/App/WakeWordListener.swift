@@ -31,13 +31,20 @@ final class WakeWordListener: ObservableObject {
     private var restartWork: DispatchWorkItem?
     private var wantListening = false
     private var retryCount = 0
+    private var lastHeardLogAt: TimeInterval = 0
     private static let maxRetries = 3
 
     /// 名前単体は「もちろん」等に誤反応するので、呼びかけ形だけを対象にする。
+    /// 認識結果は「持ち」「餅」のような漢字やカタカナで返ることがあるので、
+    /// 名前の表記ゆれも候補に入れる。
     private var keywords: [String] {
         let name = Self.normalize(wakeName)
         guard !name.isEmpty else { return [] }
-        return ["ねえ\(name)", "ねぇ\(name)", "\(name)さん", "おーい\(name)", "\(name)きいて"]
+        var names = [name]
+        if name == "もち" { names += ["持ち", "餅"] }
+        return names.flatMap { n in
+            ["ねえ\(n)", "ねぇ\(n)", "\(n)さん", "おーい\(n)", "\(n)きいて"]
+        }
     }
 
     static func requestAuthorization() async -> Bool {
@@ -50,7 +57,26 @@ final class WakeWordListener: ObservableObject {
     func start() {
         wantListening = true
         retryCount = 0
-        beginSession()
+        // 音声認識の許可が無いと認識タスクが黙って動かない。設定トグルの
+        // onChange 経由でない起動時開始では許可リクエストが飛ばないことが
+        // あるので、開始時に必ず状態を確認する。
+        switch SFSpeechRecognizer.authorizationStatus() {
+        case .authorized:
+            beginSession()
+        case .notDetermined:
+            Task {
+                let granted = await Self.requestAuthorization()
+                DispatchQueue.main.async {
+                    if granted {
+                        self.beginSession()
+                    } else {
+                        GadgetLog.shared.add("wake: 音声認識が許可されませんでした")
+                    }
+                }
+            }
+        default:
+            GadgetLog.shared.add("wake: 音声認識が許可されていません (設定アプリで確認)")
+        }
     }
 
     func stop() {
@@ -73,7 +99,15 @@ final class WakeWordListener: ObservableObject {
     }
 
     private func beginSession() {
-        guard wantListening, !isListening, let recognizer, recognizer.isAvailable else { return }
+        guard wantListening, !isListening else { return }
+        guard let recognizer else {
+            GadgetLog.shared.add("wake: 認識器が作れませんでした")
+            return
+        }
+        guard recognizer.isAvailable else {
+            GadgetLog.shared.add("wake: 認識器が今は使えません")
+            return
+        }
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
@@ -89,7 +123,13 @@ final class WakeWordListener: ObservableObject {
                     guard let self else { return }
                     if let result {
                         self.retryCount = 0
-                        if self.matches(result.bestTranscription.formattedString) {
+                        // 何が聞き取れているか分かるよう、部分結果を間引いて記録する
+                        let heard = result.bestTranscription.formattedString
+                        if Date().timeIntervalSince1970 - self.lastHeardLogAt > 2 {
+                            self.lastHeardLogAt = Date().timeIntervalSince1970
+                            GadgetLog.shared.add("wake: 聞き取り中「\(heard.prefix(24))」")
+                        }
+                        if self.matches(heard) {
                             GadgetLog.shared.add("wake: キーワードを検出")
                             self.stop()
                             self.onWake?()
@@ -127,6 +167,7 @@ final class WakeWordListener: ObservableObject {
             engine.prepare()
             try engine.start()
             isListening = true
+            GadgetLog.shared.add("wake: 聞き取り開始 (端末内認識=\(recognizer.supportsOnDeviceRecognition))")
             restartTimer?.invalidate()
             restartTimer = Timer.scheduledTimer(withTimeInterval: 45, repeats: false) { [weak self] _ in
                 guard let self, self.wantListening else { return }
@@ -166,6 +207,14 @@ final class WakeWordListener: ObservableObject {
     }
 
     static func normalize(_ text: String) -> String {
-        text.filter { !$0.isWhitespace && !"、。,!！?？".contains($0) }
+        // カタカナはひらがなに寄せてから、空白と句読点を落とす
+        let kana = text.unicodeScalars.map { scalar -> Character in
+            if (0x30A1...0x30F6).contains(scalar.value),
+               let lowered = Unicode.Scalar(scalar.value - 0x60) {
+                return Character(lowered)
+            }
+            return Character(scalar)
+        }
+        return String(kana).filter { !$0.isWhitespace && !"、。,!！?？".contains($0) }
     }
 }
