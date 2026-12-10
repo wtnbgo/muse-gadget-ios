@@ -707,7 +707,7 @@ private final class ReplyCollector {
             // delta.presentation の data.url のように、画像 item の形をしていない
             // URL でも、url 系キーで画像拡張子なら候補にする (2026-12-10 実測)。
             for field in ["url", "download_url", "href"] {
-                if let url = dict[field] as? String, Self.looksLikeImageURL(url),
+                if let url = dict[field] as? String, LinkClient.looksLikeImageURL(url),
                    !imageURLs.contains(url) {
                     imageURLs.append(url)
                 }
