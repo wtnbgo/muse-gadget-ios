@@ -130,6 +130,11 @@ struct ContentView: View {
                     if state == .listening { await finishRecording() }
                 }
             }
+            recorder.onAutoCancel = {
+                Task { @MainActor in
+                    if state == .listening { cancelRecording() }
+                }
+            }
             wakeListener.onWake = {
                 Task { @MainActor in
                     if state == .idle { await startRecording() }

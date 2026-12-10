@@ -4,11 +4,25 @@ import Foundation
 /// マイクから WAV (16kHz / モノラル / 16bit) で録音する最小レコーダ。
 /// 公式 send_voice の上限は 2MiB なので、55 秒で自動停止する (16kHz×2B×55s ≒ 1.76MB)。
 /// 録音中はメータリングで入力レベルを levels に流し、波形表示に使う。
+/// 話し終わりも検知する: 声を検知した後、無音が約1.4秒続いたら自動で
+/// 止めて送信に回す (onAutoStop)。逆に、8秒たっても声が出なければ
+/// 送らずに破棄する (onAutoCancel。呼びかけの誤爆や無言のとき用)。
 final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     private var recorder: AVAudioRecorder?
     private var fileURL: URL?
     private var meterTimer: Timer?
     var onAutoStop: (() -> Void)?
+    var onAutoCancel: (() -> Void)?
+
+    // 無音検知のパラメータ (50ms ごとにサンプリング)
+    private static let speechThreshold: CGFloat = 0.22
+    private static let silenceThreshold: CGFloat = 0.15
+    private static let trailingSilenceSamples = 28   // ≒1.4秒
+    private static let noSpeechLimitSamples = 160    // ≒8秒
+    private var hasSpoken = false
+    private var silentSamples = 0
+    private var totalSamples = 0
+    private var autoStopFired = false
 
     /// 波形表示用のレベル履歴 (0...1、古い順、最大40点 ≒ 2秒分)。
     @Published private(set) var levels: [CGFloat] = []
@@ -46,6 +60,10 @@ final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
         recorder = rec
         fileURL = url
         levels = []
+        hasSpoken = false
+        silentSamples = 0
+        totalSamples = 0
+        autoStopFired = false
         meterTimer?.invalidate()
         meterTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
             self?.sampleLevel()
@@ -60,6 +78,29 @@ final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
         let normalized = max(0, min(1, (CGFloat(db) + 50) / 45))
         levels.append(normalized)
         if levels.count > 40 { levels.removeFirst(levels.count - 40) }
+
+        // 話し終わり / 無言 の検知
+        totalSamples += 1
+        if normalized >= Self.speechThreshold {
+            hasSpoken = true
+            silentSamples = 0
+        } else if normalized < Self.silenceThreshold {
+            silentSamples += 1
+        } else {
+            silentSamples = 0
+        }
+        guard !autoStopFired else { return }
+        if hasSpoken, silentSamples >= Self.trailingSilenceSamples {
+            autoStopFired = true
+            meterTimer?.invalidate()
+            meterTimer = nil
+            onAutoStop?()
+        } else if !hasSpoken, totalSamples >= Self.noSpeechLimitSamples {
+            autoStopFired = true
+            meterTimer?.invalidate()
+            meterTimer = nil
+            onAutoCancel?()
+        }
     }
 
     /// 録音を止めて WAV データを返す。
