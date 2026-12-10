@@ -10,7 +10,7 @@ enum WakeFeature {
     static let isEnabled = false
 }
 
-/// キーワード (「ねえもち」等) で録音を開始するための聞き取り係。
+/// キーワード (「ねえ Muse」等) で録音を開始するための聞き取り係。
 /// アプリがフォアグラウンドで開いている間だけ動く (iOS の制約で、
 /// バックグラウンド常時待機はサードパーティ製アプリにはできない)。
 /// 音声認識は端末内 (対応ロケールなら) で行い、部分結果にキーワードが
@@ -28,8 +28,8 @@ final class WakeWordListener: ObservableObject {
     var onWake: (() -> Void)?
 
     /// 呼びかける相手の名前。プロトコル経由では Muse の名前は伝わって
-    /// こないので、使う人の設定に合わせる (既定は「もち」)。
-    var wakeName: String = "もち"
+    /// こないので、使う人の設定に合わせる (既定は「Muse」)。
+    var wakeName: String = "Muse"
 
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "ja-JP"))
     private let engine = AVAudioEngine()
@@ -47,7 +47,7 @@ final class WakeWordListener: ObservableObject {
     private var sessionStartedAt: Date?
 
     /// 名前単体は「もちろん」等に誤反応するので、呼びかけ形だけを対象にする。
-    /// 認識結果の表記ゆれが激しい (実機ログ: 「ねえもち」が 茂木 / お餅 /
+    /// 認識結果の表記ゆれが激しい (実機ログ: 呼びかけが同音の別語に化ける例が
     /// 平餅 などに化けた) ので、聞き取り文に含まれていればよい断片として
     /// バリエーションを持たせる。誤爆しても無音8秒で自動破棄されるので、
     /// 感度寄りに倒す。
@@ -55,11 +55,9 @@ final class WakeWordListener: ObservableObject {
         let name = Self.normalize(wakeName)
         guard !name.isEmpty else { return [] }
         var variants = [name]
-        if name == "もち" { variants += ["持ち", "餅", "おもち", "お餅", "茂木"] }
         var fragments = variants.flatMap { v in
             ["ねえ\(v)", "ねぇ\(v)", "\(v)さん", "おーい\(v)", "\(v)きいて"]
         }
-        if name == "もち" { fragments += ["お餅"] }
         // ユーザーが登録した呼びかけ (認識器の聞き取りそのまま) を追加する
         let registered = (UserDefaults.standard.string(forKey: Self.registeredKey) ?? "")
             .split(separator: "\n").map(String.init).filter { !$0.isEmpty }

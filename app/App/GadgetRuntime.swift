@@ -273,7 +273,7 @@ final class GadgetRuntime: ObservableObject {
         setupStateText = String(localized: "とうろく完了、へんじを まっています…")
         do {
             let reply = try await client.sendChatAndWaitReply(
-                text: "こんにちは、もち。iPhone SE2 の自作ガジェットからのテストです。届いていたら短く返事して。",
+                text: "こんにちは。Muse Gadget (iPhone の自作ガジェット) からのテストです。届いていたら短く返事して。",
                 sessionID: gadgetSessionID)
             setupStateText = "おへんじ: \(reply.prefix(120))"
         } catch {

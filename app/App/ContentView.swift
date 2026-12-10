@@ -1,7 +1,7 @@
 import AVKit
 import SwiftUI
 
-/// ホーム画面。中央に もち のアバター (お仕事中の動画)、下に大きな「はなす」ボタンと
+/// ホーム画面。中央に Muse のアバター (お仕事中の動画)、下に大きな「はなす」ボタンと
 /// 最新の回答カードだけ。「はなす」はタップで録音開始、もう一度タップで送信する。
 struct ContentView: View {
     enum FaceState: String {
@@ -23,7 +23,7 @@ struct ContentView: View {
     @StateObject private var recorder = VoiceRecorder()
     @StateObject private var wakeListener = WakeWordListener()
     @AppStorage("wakeWordEnabled") private var wakeWordEnabled = false
-    @AppStorage("wakeName") private var wakeName = "もち"
+    @AppStorage("wakeName") private var wakeName = "Muse"
 
     var body: some View {
         ZStack {
@@ -33,7 +33,7 @@ struct ContentView: View {
             VStack(spacing: 16) {
                 Spacer()
 
-                // 今の もち のアバター (お仕事中の動画ループ) を出す。
+                // 今の Muse のアバター (お仕事中の動画ループ) を出す。
                 // 長押しで設定画面を開くのは従来どおり。
                 AvatarImage(syncRevision: runtime.avatarRevision, faceVariant: avatarVariant)
                     .frame(width: 200, height: 200)
@@ -494,7 +494,7 @@ struct SettingsView: View {
         }
     }
     @AppStorage("wakeWordEnabled") private var wakeWordEnabled = false
-    @AppStorage("wakeName") private var wakeName = "もち"
+    @AppStorage("wakeName") private var wakeName = "Muse"
     @AppStorage("wakeRegisteredFragmentsText") private var registeredText = ""
     @StateObject private var enroller = WakeEnroller()
 
@@ -609,7 +609,7 @@ struct SettingsView: View {
                 HStack(spacing: 10) {
                     Text("よびかけの なまえ")
                         .font(.system(size: 14, design: .rounded))
-                    TextField("もち", text: $wakeName)
+                    TextField("Muse", text: $wakeName)
                         .textFieldStyle(.roundedBorder)
                 }
                 .padding(.horizontal, 40)

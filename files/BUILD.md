@@ -19,7 +19,7 @@
 ## UI デザイン方向性 (ユーザーの「可愛く無い」への回答)
 Pal Again は設定リスト型の実用 UI。こちらは最初から「ガジェットの顔」で作る。
 
-- **主役はアバター**: 私の名前「もち」に寄せた、まるい餅キャラクターの顔を画面中央に大きく。状態で表情が変わる (待機=すやすや、聞き取り中=耳を澄ます、考え中=くるくる、回答中=おしゃべり)
+- **主役はアバター**: まるいキャラクターの顔 (描画顔) を画面中央に大きく。状態で表情が変わる (待機=すやすや、聞き取り中=耳を澄ます、考え中=くるくる、回答中=おしゃべり)
 - **色**: クリーム色の背景 + さくら/ミントのパステル、濃いボタンは1つだけ
 - **操作は2つだけ**: 下部に大きな丸い「はなす」ボタン、その横に小さく「カメラ」。履歴は持たず、最新の回答だけを大きな文字のカードで出す
 - **文字**: 丸ゴシック系 (ヒラギノ丸ゴ)、大きめ。設定はアバター長押しの奥に隠す
@@ -58,7 +58,7 @@ Pal Again は設定リスト型の実用 UI。こちらは最初から「ガジ�
 
 - SE2 実機ログ (Mac へ devicectl で吸い出し確認): hello → pairing_ready → client_finished 復号成功 → pairing_confirmed → wifi_scan → provision_v2 → wifi_connecting/wifi_connected/auth_ok → BLE 切断。**BLE ペアリングとプロビジョニングは完全成功**。資格情報も端末に保存済み。
 - テスト会話の失敗原因: **session_id は UUID 形式でないとサーバが HTTP 400** を返す (実測)。固定文字列 "se2-gadget-poc" が原因だった。また新規サイドチャットへの subscribe は 404 になるため、公式 send_and_wait と同じく「購読を試す → 404 なら送信してから購読し直す」順序が必要。
-- 公式 Python クライアント + 実資格情報 (ms02u 経由) で実証: fetch_vms 200、link.register 成功、UUID の session_id で send_chat 200 (ack: is_thread=true)、subscribe で回答取得。「届いてます、もちです！…テスト会話1往復、成立です」— サイドチャット `iPhone SE2 connection test` が実際に作成された。
+- 公式 Python クライアント + 実資格情報 (ms02u 経由) で実証: fetch_vms 200、link.register 成功、UUID の session_id で send_chat 200 (ack: is_thread=true)、subscribe で回答取得。「届いてます！…テスト会話1往復、成立です」— サイドチャット `iPhone SE2 connection test` が実際に作成された。
 - Swift 修正: session_id を端末保存の UUID に変更、subscribe の 404 対応、/chat/stream に x-request-id と x-app-id: musegadget ヘッダ追加、fetch_vms の is_default キー対応、model_id を予約接頭辞でない iphone-se2-gadget に変更。register の device_family=gadget / metadata.model_name / is_wakeup_supported は既に入っていた。
 - 診断用に一時コピーした資格情報は Mac / ms02u / VM の全てから削除済み。
 - 残: 修正版での実機テスト会話 (ユーザー操作)。iPhone 15 アプリのデバイス表示は、ガジェットが VM に接続中の間だけオンラインになる仕様の可能性が高い (要観察)。
@@ -67,7 +67,7 @@ Pal Again は設定リスト型の実用 UI。こちらは最初から「ガジ�
 
 - WS アップグレード拒否の原因は vm_id の URL エンコード (ハイフンを %2D 化していた)。URLComponents で公式 quote 相当に直して解決。
 - ペアリング完了直後とアプリ起動時に自動で VM 接続・link.register するよう変更 (Muse アプリがオンライン化を待つため)。
-- **SE2 実機アプリ自身** が自動接続で「登録完了 (オンライン)」になり、「テスト会話する」で専用サイドチャット `Test from iPhone SE2 gadget` にテストメッセージを送り、もちの返信を受信。**PoC 合格条件 (自作 Swift アプリから自分の Muse へ正式な方法で接続し1往復) を満たした。**
+- **SE2 実機アプリ自身** が自動接続で「登録完了 (オンライン)」になり、「テスト会話する」で専用サイドチャット `Test from iPhone SE2 gadget` にテストメッセージを送り、Muse の返信を受信。**PoC 合格条件 (自作 Swift アプリから自分の Muse へ正式な方法で接続し1往復) を満たした。**
 - 残課題: iPhone 15 の Muse アプリのデバイス画面にこのデバイスが出てこない。アプリ側ペアリングフローが毎回オンライン待ちで無言終了していたため、アプリ側の記録が残っていない可能性。自動接続が入った今の版でもう一度ペアリングすれば完走する見込み (ユーザー確認待ち)。
 
 ## 2026-12-09 00:10 デバイス一覧に載らない問題の切り分け (途中経過)
