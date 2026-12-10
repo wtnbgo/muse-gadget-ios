@@ -71,6 +71,14 @@ final class LinkClient {
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let list = root["vm_list"] as? [[String: Any]]
         else { throw LinkError.badResponse }
+        // probe (アバター同期の調査): 構造だけをログに残す。トークン値は出さない。
+        GadgetLog.shared.add("probe: fetch_vms root keys \(root.keys.sorted())")
+        for entry in list {
+            GadgetLog.shared.add("probe: vm keys \(entry.keys.sorted())")
+            for (key, value) in entry where key.contains("avatar") || key.contains("image") || key.contains("icon") {
+                GadgetLog.shared.add("probe: vm \(key) = \(value)")
+            }
+        }
         return list.compactMap { entry in
             let url = (entry["vm_ws_url"] as? String) ?? (entry["vm_url"] as? String)
             guard let token = entry["vm_auth_token"] as? String, url != nil else { return nil }
@@ -229,6 +237,16 @@ final class LinkClient {
 
     private func handleControlMessage(_ message: [String: Any]) {
         if message["id"] as? String == registerID, message["method"] == nil {
+            // probe (アバター同期の調査): 登録応答の構造だけを残す
+            GadgetLog.shared.add("probe: register ack keys \(message.keys.sorted())")
+            for field in ["result", "payload", "agent", "identity"] {
+                if let nested = message[field] as? [String: Any] {
+                    GadgetLog.shared.add("probe: register ack \(field) keys \(nested.keys.sorted())")
+                    for (key, value) in nested where key.contains("avatar") || key.contains("image") || key.contains("icon") || key.contains("name") {
+                        GadgetLog.shared.add("probe: register ack \(field).\(key) = \(value)")
+                    }
+                }
+            }
             lock.lock()
             let continuation = registerContinuation
             registerContinuation = nil
@@ -239,6 +257,10 @@ final class LinkClient {
                 continuation?.resume()
             }
             return
+        }
+        if let method = message["method"] as? String, method != "link.invoke" {
+            // probe (アバター同期の調査): invoke 以外の制御メッセージの種類を残す
+            GadgetLog.shared.add("probe: control method \(method) keys \(message.keys.sorted())")
         }
         if message["method"] as? String == "link.unpaired" {
             GadgetLog.shared.add("link: link.unpaired を受信")
@@ -472,6 +494,7 @@ final class LinkClient {
 
 /// /chat/subscribe の NDJSON イベントから回答テキストを組み立てる簡易版。
 private final class ReplyCollector {
+    static var probedAssistant = false
     private let sessionID: String
     private var buffer = Data()
     private var streamedByMessage: [String: String] = [:]
@@ -501,6 +524,14 @@ private final class ReplyCollector {
         else { return }
         let eventSession = (payload["session_id"] as? String) ?? (event["session_id"] as? String)
         guard eventSession == sessionID else { return }
+        // probe (アバター同期の調査): 最初の assistant メッセージの構造だけを残す
+        if name == "message.assistant", !ReplyCollector.probedAssistant {
+            ReplyCollector.probedAssistant = true
+            GadgetLog.shared.add("probe: message.assistant payload keys \(payload.keys.sorted())")
+            for (key, value) in payload where key.contains("avatar") || key.contains("image") || key.contains("icon") || key.contains("author") {
+                GadgetLog.shared.add("probe: message.assistant \(key) = \(value)")
+            }
+        }
         let messageID = (payload["message_id"] as? String) ?? (event["message_id"] as? String) ?? "default"
 
         switch name {
