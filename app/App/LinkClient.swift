@@ -447,7 +447,7 @@ final class LinkClient {
     /// アバター同期: 専用チャットで依頼し、返信に含まれる画像 (添付データ/URL、
     /// または本文中の画像 URL) を取得する。依頼文自体に手順を書いてあるので、
     /// 相手の Muse が読めば実行できる。
-    func syncAvatar(sessionID: String, timeoutSeconds: Double = 180) async throws -> Data {
+    func syncAvatar(sessionID: String, timeoutSeconds: Double = 180) async throws -> (Data, String?) {
         let text = "（アバター同期リクエスト）この端末に表示するあなたのアバターを同期します。あなたの現在のプロフィール画像（アバター）の画像ファイルのURLを、https:// で始まる文字列として返信の本文の中にそのまま1つ含めてください。添付ファイルやリンク記法ではなく、本文にURLを直接書いてください。文章は短くて構いません。"
         let chatBody = try JSONSerialization.data(withJSONObject: [
             "message": text,
@@ -463,7 +463,7 @@ final class LinkClient {
         if let b64 = collector.imageDataBase64,
            let data = Data(base64Encoded: b64), Self.looksLikeImage(data) {
             GadgetLog.shared.add("avatar: 添付データで取得 (\(data.count) bytes)")
-            return data
+            return (data, nil)
         }
         var candidates = collector.imageURLs
         if let reply = collector.finishedReply ?? collector.bestText {
@@ -473,11 +473,59 @@ final class LinkClient {
             guard let url = URL(string: candidate) else { continue }
             if let (data, _) = try? await URLSession.shared.data(from: url), Self.looksLikeImage(data) {
                 GadgetLog.shared.add("avatar: URL から取得 (\(data.count) bytes)")
-                return data
+                return (data, candidate)
             }
         }
         GadgetLog.shared.add("avatar: 返信に画像が見つかりませんでした")
         throw LinkError.badResponse
+    }
+
+    /// アバター動画 (working バリアント) の同期。静止画と同じく presentation の
+    /// URL から取る。返り値は (データ, 取得元 URL)。
+    func syncAvatarVideo(sessionID: String, timeoutSeconds: Double = 180) async throws -> (Data, String?) {
+        let text = "（アバター動画同期リクエスト）この端末に表示するあなたのアバター動画を同期します。あなたの現在のアバターの「working」バリアントの動画ファイル (mp4) のURLを、https:// で始まる文字列として返信の本文の中にそのまま1つ含めるか、そのファイルを提示してください。文章は短くて構いません。"
+        let chatBody = try JSONSerialization.data(withJSONObject: [
+            "message": text,
+            "output_modality": "text",
+            "device_id": nodeID,
+            "session_id": sessionID,
+        ])
+        let collector = try await postAndCollect(
+            chatBody: chatBody, sessionID: sessionID, timeoutSeconds: timeoutSeconds,
+            stopWhen: { !$0.videoURLs.isEmpty }, probeEvents: true)
+        var candidates = collector.videoURLs
+        if let reply = collector.finishedReply ?? collector.bestText {
+            candidates += Self.extractImageURLs(from: reply).filter { Self.looksLikeVideoURL($0) }
+            if let regex = try? NSRegularExpression(pattern: #"https?://[^\s<>"')\]]+\.mp4[^\s<>"')\]]*"#) {
+                let range = NSRange(reply.startIndex..., in: reply)
+                for match in regex.matches(in: reply, range: range) {
+                    if let r = Range(match.range, in: reply) { candidates.append(String(reply[r])) }
+                }
+            }
+        }
+        for candidate in candidates {
+            guard let url = URL(string: candidate) else { continue }
+            if let (data, _) = try? await URLSession.shared.data(from: url), Self.looksLikeVideo(data) {
+                GadgetLog.shared.add("avatar: 動画を URL から取得 (\(data.count) bytes)")
+                return (data, candidate)
+            }
+        }
+        GadgetLog.shared.add("avatar: 返信に動画が見つかりませんでした")
+        throw LinkError.badResponse
+    }
+
+    /// URL のパスが動画拡張子で終わっているか (クエリは除いて判定)。
+    static func looksLikeVideoURL(_ url: String) -> Bool {
+        let path = url.split(separator: "?").first.map(String.init) ?? url
+        let lower = path.lowercased()
+        return lower.hasSuffix(".mp4") || lower.hasSuffix(".mov")
+    }
+
+    /// 動画らしいバイト列か (MP4/MOV の ftyp ボックスで判定)。
+    static func looksLikeVideo(_ data: Data) -> Bool {
+        guard data.count > 8 else { return false }
+        let head = [UInt8](data[4..<8])
+        return head == [0x66, 0x74, 0x79, 0x70]  // "ftyp"
     }
 
     /// URL のパスが画像拡張子で終わっているか (クエリは除いて判定)。
@@ -593,6 +641,8 @@ private final class ReplyCollector {
     /// イベント内に見つけた画像添付 (base64) と画像 URL (アバター同期用)。
     private(set) var imageDataBase64: String?
     private(set) var imageURLs: [String] = []
+    /// イベント内に見つけた動画 URL (アバター動画同期用)。
+    private(set) var videoURLs: [String] = []
     private var probedImageItem = false
     /// アバター同期時の診断用: 届いたイベント名を初出時にログへ残す。
     var probeEvents = false
@@ -707,9 +757,12 @@ private final class ReplyCollector {
             // delta.presentation の data.url のように、画像 item の形をしていない
             // URL でも、url 系キーで画像拡張子なら候補にする (2026-12-10 実測)。
             for field in ["url", "download_url", "href"] {
-                if let url = dict[field] as? String, LinkClient.looksLikeImageURL(url),
-                   !imageURLs.contains(url) {
-                    imageURLs.append(url)
+                if let url = dict[field] as? String {
+                    if LinkClient.looksLikeImageURL(url), !imageURLs.contains(url) {
+                        imageURLs.append(url)
+                    } else if LinkClient.looksLikeVideoURL(url), !videoURLs.contains(url) {
+                        videoURLs.append(url)
+                    }
                 }
             }
             let mime = dict["mime_type"] as? String

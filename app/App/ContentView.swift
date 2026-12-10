@@ -142,18 +142,22 @@ struct ContentView: View {
     }
 }
 
-/// アバター表示。会話経由で同期した画像があればそれを最優先で出し (ユーザーの
-/// 現在の設定に追従する)、無ければバンドルした お仕事中バリアントの動画、
-/// ポスター画像、描画顔の順にフォールバックする。同期画像は静止画なので、
-/// 呼吸するようにゆっくり上下させる。
+/// アバター表示。会話経由で同期した動画 (working バリアント) → 同期した
+/// 静止画 → バンドルした お仕事中バリアントの動画 → ポスター画像 → 描画顔の
+/// 順で出す (ユーザーの現在の設定に追従する)。同期静止画は呼吸するように
+/// ゆっくり上下させる。
 struct AvatarImage: View {
     var syncRevision: Int = 0
     @State private var syncedImage: UIImage?
+    @State private var syncedVideoURL: URL?
     @State private var bob = false
 
     var body: some View {
         Group {
-            if let syncedImage {
+            if let syncedVideoURL {
+                LoopingVideoView(url: syncedVideoURL)
+                    .id(syncedVideoURL)
+            } else if let syncedImage {
                 Image(uiImage: syncedImage)
                     .resizable()
                     .scaledToFit()
@@ -177,6 +181,9 @@ struct AvatarImage: View {
     }
 
     private func reloadSynced() {
+        if AvatarStore.videoExists() {
+            syncedVideoURL = AvatarStore.videoFileURL
+        }
         guard let data = AvatarStore.data(), let image = UIImage(data: data) else { return }
         syncedImage = image
         withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {

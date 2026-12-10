@@ -20,6 +20,29 @@ enum AvatarStore {
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: lastSyncKey)
     }
 
+    // MARK: - 動画 (working バリアント)
+
+    static var videoFileURL: URL {
+        fileURL.deletingLastPathComponent().appendingPathComponent("avatar_synced.mp4")
+    }
+
+    static func videoExists() -> Bool {
+        FileManager.default.fileExists(atPath: videoFileURL.path)
+    }
+
+    static func saveVideo(_ data: Data) {
+        try? data.write(to: videoFileURL, options: .atomic)
+    }
+
+    // MARK: - 静止画の取得元 URL (アバター変更の検知用)
+
+    private static let lastStillURLKey = "avatarLastStillURL"
+
+    static var lastStillURL: String? {
+        get { UserDefaults.standard.string(forKey: lastStillURLKey) }
+        set { UserDefaults.standard.set(newValue, forKey: lastStillURLKey) }
+    }
+
     static var lastSync: Date? {
         let t = UserDefaults.standard.double(forKey: lastSyncKey)
         return t > 0 ? Date(timeIntervalSince1970: t) : nil

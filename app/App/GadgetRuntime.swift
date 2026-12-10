@@ -186,11 +186,25 @@ final class GadgetRuntime: ObservableObject {
                 NSLocalizedDescriptionKey: "ペアリング情報が まだ ありません",
             ])
         }
-        let data = try await client.syncAvatar(sessionID: gadgetSessionID)
+        let (data, sourceURL) = try await client.syncAvatar(sessionID: gadgetSessionID)
+        let avatarChanged = sourceURL != nil && sourceURL != AvatarStore.lastStillURL
         AvatarStore.save(data)
+        if let sourceURL { AvatarStore.lastStillURL = sourceURL }
         avatarRevision += 1
         avatarSyncText = "アバターは 同期ずみ"
         GadgetLog.shared.add("avatar: 同期 ok (\(data.count) bytes)")
+        // 静止画が新しいものに変わった (または動画がまだ無い) ら動画も取りに行く。
+        // 動画の失敗は静止画の同期成功を打ち消さない。
+        if avatarChanged || !AvatarStore.videoExists() {
+            do {
+                let (video, _) = try await client.syncAvatarVideo(sessionID: gadgetSessionID)
+                AvatarStore.saveVideo(video)
+                avatarRevision += 1
+                GadgetLog.shared.add("avatar: 動画も同期 ok (\(video.count) bytes)")
+            } catch {
+                GadgetLog.shared.add("avatar: 動画の同期は失敗 (静止画で表示します)")
+            }
+        }
     }
 
     func testChat() async {

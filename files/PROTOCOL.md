@@ -196,6 +196,18 @@ Muse が現在のアバター画像を添付して返し、アプリが返信ペ
 - 保存先は Application Support の avatar_synced.img。ホーム画面は
   同期画像があれば最優先で表示し (静止画なので呼吸アニメーションを付ける)、
   無ければバンドル動画にフォールバックする。
+- 2026-12-10 14:20 実測で判明した返信の実形: 画像 URL は本文ではなく
+  **`delta.presentation` イベント**で届く。payload の `data.url` /
+  `display_text` / `fallback_text` にファイル URL (例:
+  `https://muse.ai/files/<id>/<id>/<id>/current-avatar.png`) が入る。
+  SDK 資料・実装にこのイベントの記載は無い (テキスト系クライアントは無視する)。
+  アプリの走査は「url 系キー + 画像拡張子」を候補として拾う。
+- 同じ仕組みで動画も取れる: 現在のアバターには working 等の動画バリアントが
+  あり (avatar.get の video_variants)、「アバター動画同期リクエスト」で
+  working バリアントの mp4 を提示してもらうと presentation の data.url が
+  mp4 になる。アプリは静止画の取得元 URL が変わった時 (アバター変更時) と
+  動画未取得の時に動画も同期し、表示は 同期動画 → 同期静止画 → バンドル動画
+  の順。外部サーバは不要 (生成は Muse 側の既存機能、配送は presentation)。
 
 ## 7. 接続の寿命 (実測)
 
