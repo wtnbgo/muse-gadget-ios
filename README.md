@@ -23,12 +23,15 @@ Muse 専用AIガジェット (Charm 的な対話専用端末) にするプロジ
 
 ## ビルドと実機投入
 
-- 開発機は Mac mini (ユーザー go、Tailscale `mini`)。プロジェクトの実働コピーは
-  `~/Developer/MuseGadgetSE2`。
+- 開発機は Mac mini (ユーザー go、Tailscale `mini`)。mini 側も同じリポジトリの
+  clone で、実働プロジェクトは `~/Developer/iphone-se2-muse-gadget/app/`。
+  (旧 `~/Developer/MuseGadgetSE2` は移行前のコピー。新しい場所でビルドが
+  確認できたら削除してよい)
 - 署名は Personal Team (7日で期限切れ。切れたら Xcode から Run し直す)。
-- このリポジトリ (VM 側) → mini への同期は **rsync --checksum** で行い、
-  バイナリ素材は転送後に MD5 を検証する。素材を差し替えたら `touch` で
-  時刻を進めないと Xcode の増分ビルドが再コピーを省略することがある。
+- VM → mini への同期は、小さいファイルは **rsync --checksum**、リポジトリ全体は
+  **git bundle を分割転送** (プロキシが大きな転送で切れるため)。バイナリ素材は
+  転送後に MD5 を検証する。素材を差し替えたら `touch` で時刻を進めないと
+  Xcode の増分ビルドが再コピーを省略することがある。
   (経緯は `files/BUILD.md` の 2026-12-09 深夜の記録を参照)
 - Xcode を開いたままプロジェクトファイルを外部から編集しない
   (競合ダイアログで編集が消える事故があったため)。
