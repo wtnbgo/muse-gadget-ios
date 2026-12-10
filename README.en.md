@@ -1,5 +1,7 @@
 # Muse Gadget for iPhone
 
+<img src="files/icon.png" width="120" alt="Muse Gadget icon">
+
 [日本語](README.md)
 
 Turn a spare iPhone into a dedicated conversation
@@ -36,9 +38,12 @@ implementation as the specification. No SDK code is included.
 - Spoken replies (TTS) are not implemented yet; replies are text only
 - The wake-word feature is experimental and sealed off by default
   (`WakeFeature.isEnabled`); recognition is unreliable
-- Under the Gadget SDK token terms, use is limited to personal,
-  non-commercial use with your own account. This app may not be sold or
-  published on the App Store
+- This app contains no Gadget SDK token. Each user enters a token
+  issued for their own Muse account. Under the Gadget SDK Token Terms
+  of Use, tokens are for personal, non-commercial use with your own
+  account, and selling, publicly offering, or store-listing a device
+  with a token embedded requires Meta's prior written permission. The
+  app (code) itself is MIT-licensed
 
 ## Requirements
 

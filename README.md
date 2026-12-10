@@ -1,5 +1,7 @@
 # Muse Gadget for iPhone
 
+<img src="files/icon.png" width="120" alt="Muse Gadget icon">
+
 [English](README.en.md)
 
 手持ちの iPhone を、iOS はそのままに、自作アプリで
@@ -34,9 +36,12 @@
 - 音声でのお返事 (TTS) は未実装です (回答はテキスト表示のみ)
 - キーワード呼びかけ (ウェイクワード) は実験実装のため封印中です
   (`WakeFeature.isEnabled` で有効化できますが、認識は不安定です)
-- Gadget SDK トークンの規約により、利用は個人・非商用・自分の
-  アカウントの範囲に限られます。本アプリの App Store 掲載や販売は
-  できません
+- このアプリに Gadget SDK トークンは含まれません。利用者各自が
+  自分の Muse アカウントで発行したトークンを入力して使います。
+  トークンの規約 (Gadget SDK Token Terms of Use) では、トークンの
+  利用は個人・非商用・自分のアカウントの範囲に限られ、トークンを
+  埋め込んだデバイスの販売・公開・ストア掲載には Meta の書面許可が
+  必要です。アプリ (コード) 自体のライセンスは MIT です
 
 ## 必要なもの
 
