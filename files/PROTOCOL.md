@@ -133,7 +133,28 @@ SE2 アプリ ──WSS+Noise──> hatch.metaaivm.com ──> ユーザーの 
   SE2 側は未実装 (Phase C)。
 - 音声回答: `output_modality: "voice"` を指定すると TTS ストリームで返る (未実装、Phase B)。
 
-## 6. 接続の寿命 (実測)
+## 6. アバター取得経路の調査 (2026-12-10 probe 実測)
+
+ユーザーの Muse アバター設定に SE2 の表示を同期させるため、接続時に届く
+データの構造 (キー名のみ) を実機ログで調べた。結果、**リンク経路には
+アバター情報は含まれない**:
+
+- fetch_vms の VM エントリのキー: default / notary_token_expiration_ts /
+  vm_auth_token / vm_id / vm_ingress_kind / vm_is_work / vm_name /
+  vm_notary_tokens / vm_state / vm_type / vm_ws_url (画像系フィールドなし)
+- link.register の応答: result は node_id / status のみ
+- 登録後に届く制御メッセージは invoke 以外になし
+- 公式のピクセルアバター (PIXEL_AVATAR.md) の still は、電話アプリが
+  musegadgets BLE プロトコル (mgcommands.h の still image stream) で
+  ガジェットへ届ける前提であり、リンク経路とは別系統。本アプリは
+  セットアップサービスしか実装していないため、その経路は現状使えない
+  (実装する場合は BLE プロトコル一式の追加実装になる)
+
+残る現実的な同期経路は「会話経由」: アプリが専用チャットで同期を依頼し、
+Muse が現在のアバター画像を添付して返し、アプリが返信ペイロードから
+画像を取り出して表示・キャッシュする。
+
+## 7. 接続の寿命 (実測)
 
 - 登録完了後、しばらく (約90秒の事例) 放置するとサーバ側でソケットが切れており、
   次の送信が "Socket is not connected" (ENOTCONN) で失敗する。
@@ -142,7 +163,7 @@ SE2 アプリ ──WSS+Noise──> hatch.metaaivm.com ──> ユーザーの 
   この切断への直接の対策になるかは未検証 (Phase A の調査項目)。
 - refresh_token は保存のみで、ローテーションは未実装。
 
-## 7. 参考にした公式資料
+## 8. 参考にした公式資料
 
 - `protocols/DEVICE.md` — 自作クライアントも契約に従うべき旨と全体契約。
 - `protocols/README.md` — device_info の項目仕様 (wifi の required/none/optional の定義を含む。
