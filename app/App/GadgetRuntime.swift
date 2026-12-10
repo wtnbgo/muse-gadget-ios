@@ -64,7 +64,7 @@ final class GadgetRuntime: ObservableObject {
         peripheral = nil
         setup = nil
         pairing = nil
-        setupStateText = "ペアリング待機は まだ"
+        setupStateText = String(localized: "ペアリング待機は まだ")
     }
 
     private var linkClient: LinkClient?
@@ -100,7 +100,7 @@ final class GadgetRuntime: ObservableObject {
                 apiBase: dict["api_url_v2"] ?? "", accessToken: accessToken)
             GadgetLog.shared.add("link: VM 一覧 ok (\(vms.count)台)")
             guard let vm = vms.first(where: { $0.isDefault }) ?? vms.first else {
-                setupStateText = "VM が みつかりませんでした"
+                setupStateText = String(localized: "VM が みつかりませんでした")
                 return nil
             }
             let client = LinkClient()
@@ -116,7 +116,7 @@ final class GadgetRuntime: ObservableObject {
             try await client.connect(noiseHost: dict["noise_host"] ?? "", vm: vm)
             linkClient = client
             GadgetLog.shared.add("link: 登録完了 (オンライン)")
-            setupStateText = "Muse に つながっています"
+            setupStateText = String(localized: "Muse に つながっています")
             // アバターが未同期/古ければ、裏で会話経由の同期をかける。
             // 起動につき1回だけ (再接続のたびに発火させない — 2026-12-10 の
             // リクエスト連打ループの教訓)。
@@ -193,12 +193,12 @@ final class GadgetRuntime: ObservableObject {
     /// 音声お返事のイベント形を調べる probe (設定画面から手動実行)。
     func probeVoice() async {
         guard let client = await ensureConnected() else {
-            setupStateText = "ペアリング情報が まだ ありません"
+            setupStateText = String(localized: "ペアリング情報が まだ ありません")
             return
         }
-        setupStateText = "お返事の声を しらべています…"
+        setupStateText = String(localized: "お返事の声を しらべています…")
         await client.probeVoiceReply(sessionID: gadgetSessionID)
-        setupStateText = "probe が終わりました (ログを見てください)"
+        setupStateText = String(localized: "probe が終わりました (ログを見てください)")
     }
 
     private func sendVoiceOnce(_ wavData: Data) async throws -> String {
@@ -263,14 +263,14 @@ final class GadgetRuntime: ObservableObject {
     }
 
     func testChat() async {
-        setupStateText = "Muse に せつぞく中…"
+        setupStateText = String(localized: "Muse に せつぞく中…")
         guard let client = await ensureConnected() else {
             if setupStateText == "Muse に せつぞく中…" {
-                setupStateText = "ペアリング情報が まだ ありません"
+                setupStateText = String(localized: "ペアリング情報が まだ ありません")
             }
             return
         }
-        setupStateText = "とうろく完了、へんじを まっています…"
+        setupStateText = String(localized: "とうろく完了、へんじを まっています…")
         do {
             let reply = try await client.sendChatAndWaitReply(
                 text: "こんにちは、もち。iPhone SE2 の自作ガジェットからのテストです。届いていたら短く返事して。",
@@ -295,7 +295,7 @@ final class GadgetRuntime: ObservableObject {
             KeychainStore.set(data, account: Self.provisionedKey)
         }
         isProvisioned = true
-        setupStateText = "ペアリング完了! Muse へ接続します"
+        setupStateText = String(localized: "ペアリング完了! Muse へ接続します")
         // Muse アプリはペアリング後に「新しいペアリングで」デバイスが
         // オンラインになるのを待つ。古い接続が残っていると新しい資格情報で
         // 登録し直さないので、必ず切ってから繋ぎ直す。

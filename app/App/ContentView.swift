@@ -12,8 +12,10 @@ struct ContentView: View {
     }
 
     @State private var state: FaceState = .idle
-    @State private var latestReply: String = "まだ おへんじは ないよ。\n「はなす」を おして はなしかけてね。"
+    @State private var latestReply: String = ""
     @State private var showSettings = false
+    @State private var showGuide = false
+    @State private var didAutoShowGuide = false
     @State private var showCamera = false
     /// 撮影済みで、音声質問の録音を待っている写真。
     @State private var pendingImage: Data?
@@ -37,7 +39,7 @@ struct ContentView: View {
                     .frame(width: 200, height: 200)
                     .onLongPressGesture { showSettings = true }
 
-                Text(state.rawValue)
+                Text(LocalizedStringKey(state.rawValue))
                     .font(.system(size: 20, weight: .semibold, design: .rounded))
                     .foregroundStyle(Color(red: 0.35, green: 0.28, blue: 0.25))
 
@@ -50,7 +52,9 @@ struct ContentView: View {
                 // 最新の回答だけを大きく出す (履歴は持たない)。
                 // 長い回答はカードの中でスクロールできるようにする。
                 ScrollView {
-                    Text(latestReply)
+                    Text(latestReply.isEmpty
+                         ? String(localized: "まだ おへんじは ないよ。\n「はなす」を おして はなしかけてね。")
+                         : latestReply)
                         .font(.system(size: 20, weight: .medium, design: .rounded))
                         .foregroundStyle(Color(red: 0.25, green: 0.22, blue: 0.20))
                         .multilineTextAlignment(.center)
@@ -98,7 +102,7 @@ struct ContentView: View {
                     } label: {
                         HStack(spacing: 10) {
                             Image(systemName: state == .listening ? "stop.fill" : "mic.fill")
-                            Text(state == .listening ? "とめる" : "はなす")
+                            Text(LocalizedStringKey(state == .listening ? "とめる" : "はなす"))
                         }
                         .font(.system(size: 24, weight: .bold, design: .rounded))
                         .foregroundStyle(.white)
@@ -149,6 +153,16 @@ struct ContentView: View {
                 wakeWordEnabled = false
             }
             updateWakeListening()
+            // 初回 (未ペアリング) は初期設定ガイドを自動で開く
+            if !runtime.isProvisioned, !didAutoShowGuide {
+                didAutoShowGuide = true
+                showGuide = true
+            }
+        }
+        .sheet(isPresented: $showGuide) {
+            SetupGuideView(isProvisioned: runtime.isProvisioned, onOpenSettings: {
+                showSettings = true
+            })
         }
         .onChange(of: showSettings) { _, open in
             // 設定を開いている間 (とくに登録中) は聞き取り係とマイクを奪い合わない
@@ -265,7 +279,7 @@ struct ContentView: View {
                     if state == .speaking { state = .idle }
                 }
             } catch {
-                latestReply = "おへんじが もらえなかったよ。\n(\(error.localizedDescription))"
+                latestReply = String(localized: "おへんじが もらえなかったよ。") + "\n(\(error.localizedDescription))"
                 state = .idle
             }
             return
@@ -278,7 +292,7 @@ struct ContentView: View {
                 if state == .speaking { state = .idle }
             }
         } catch {
-            latestReply = "おへんじが もらえなかったよ。\n(\(error.localizedDescription))"
+            latestReply = String(localized: "おへんじが もらえなかったよ。") + "\n(\(error.localizedDescription))"
             state = .idle
         }
     }
@@ -466,6 +480,7 @@ struct SettingsView: View {
     @ObservedObject var runtime: GadgetRuntime
     @ObservedObject private var log = GadgetLog.shared
     @State private var token: String = ""
+    @State private var showGuideInSettings = false
     @AppStorage("wakeWordEnabled") private var wakeWordEnabled = false
     @AppStorage("wakeName") private var wakeName = "もち"
     @AppStorage("wakeRegisteredFragmentsText") private var registeredText = ""
@@ -512,6 +527,11 @@ struct SettingsView: View {
                 }
                 .buttonStyle(.bordered)
             }
+            Button("初期設定ガイドを みる") { showGuideInSettings = true }
+                .buttonStyle(.bordered)
+                .sheet(isPresented: $showGuideInSettings) {
+                    SetupGuideView(isProvisioned: runtime.isProvisioned, onOpenSettings: nil)
+                }
             if runtime.isProvisioned {
                 Text("ペアリング情報は ほぞん ずみ")
                     .font(.system(size: 14, design: .rounded))

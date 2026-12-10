@@ -1,0 +1,856 @@
+{
+  "sourceLanguage": "ja",
+  "strings": {
+    "まってるよ": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "まってるよ"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for you"
+          }
+        }
+      }
+    },
+    "きいてるよ…": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "きいてるよ…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listening…"
+          }
+        }
+      }
+    },
+    "かんがえ中…": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "かんがえ中…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thinking…"
+          }
+        }
+      }
+    },
+    "おへんじ": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "おへんじ"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Here's the reply"
+          }
+        }
+      }
+    },
+    "はなす": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "はなす"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Talk"
+          }
+        }
+      }
+    },
+    "とめる": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "とめる"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop"
+          }
+        }
+      }
+    },
+    "やめる": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "やめる"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        }
+      }
+    },
+    "まだ おへんじは ないよ。\n「はなす」を おして はなしかけてね。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "まだ おへんじは ないよ。\n「はなす」を おして はなしかけてね。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No reply yet.\nTap “Talk” and say something."
+          }
+        }
+      }
+    },
+    "おへんじが もらえなかったよ。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "おへんじが もらえなかったよ。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I couldn't get a reply."
+          }
+        }
+      }
+    },
+    "せってい": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "せってい"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Settings"
+          }
+        }
+      }
+    },
+    "Muse Gadget の SDK トークン (mgst_...)": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muse Gadget の SDK トークン (mgst_...)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muse Gadget SDK token (mgst_...)"
+          }
+        }
+      }
+    },
+    "ほぞんする": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ほぞんする"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save"
+          }
+        }
+      }
+    },
+    "トークンは ほぞん ずみ": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "トークンは ほぞん ずみ"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Token saved"
+          }
+        }
+      }
+    },
+    "ペアリング待機を はじめる": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ペアリング待機を はじめる"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start pairing mode"
+          }
+        }
+      }
+    },
+    "ペアリング情報は ほぞん ずみ": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ペアリング情報は ほぞん ずみ"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pairing info saved"
+          }
+        }
+      }
+    },
+    "Muse と テスト会話する": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muse と テスト会話する"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Test chat with Muse"
+          }
+        }
+      }
+    },
+    "アバターを 同期する": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アバターを 同期する"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync avatar"
+          }
+        }
+      }
+    },
+    "同期したアバターを けす": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同期したアバターを けす"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete synced avatar"
+          }
+        }
+      }
+    },
+    "お返事の声を しらべる": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "お返事の声を しらべる"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Probe voice reply"
+          }
+        }
+      }
+    },
+    "初期設定ガイドを みる": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "初期設定ガイドを みる"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View the setup guide"
+          }
+        }
+      }
+    },
+    "ログ (最新14行)": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ログ (最新14行)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Log (latest 14 lines)"
+          }
+        }
+      }
+    },
+    "ペアリング待機は まだ": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ペアリング待機は まだ"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not in pairing mode yet"
+          }
+        }
+      }
+    },
+    "VM が みつかりませんでした": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VM が みつかりませんでした"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No VM found"
+          }
+        }
+      }
+    },
+    "Muse に つながっています": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muse に つながっています"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected to Muse"
+          }
+        }
+      }
+    },
+    "ペアリング情報が まだ ありません": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ペアリング情報が まだ ありません"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No pairing info yet"
+          }
+        }
+      }
+    },
+    "お返事の声を しらべています…": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "お返事の声を しらべています…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Probing the voice reply…"
+          }
+        }
+      }
+    },
+    "probe が終わりました (ログを見てください)": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "probe が終わりました (ログを見てください)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Probe finished (see the log)"
+          }
+        }
+      }
+    },
+    "Muse に せつぞく中…": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muse に せつぞく中…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecting to Muse…"
+          }
+        }
+      }
+    },
+    "とうろく完了、へんじを まっています…": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "とうろく完了、へんじを まっています…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registered. Waiting for a reply…"
+          }
+        }
+      }
+    },
+    "ペアリング完了! Muse へ接続します": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ペアリング完了! Muse へ接続します"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pairing complete! Connecting to Muse"
+          }
+        }
+      }
+    },
+    "はじめに": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "はじめに"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Getting started"
+          }
+        }
+      }
+    },
+    "ペアリングは 済んでいます。手順の かくにんに どうぞ。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ペアリングは 済んでいます。手順の かくにんに どうぞ。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You're already paired. Feel free to review the steps."
+          }
+        }
+      }
+    },
+    "この iPhone を あなた専用の Muse ガジェットにするための 手順です。上から 順に 進めてください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この iPhone を あなた専用の Muse ガジェットにするための 手順です。上から 順に 進めてください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These steps turn this iPhone into your personal Muse gadget. Please go in order, from the top."
+          }
+        }
+      }
+    },
+    "もう1台の iPhone で じゅんび": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "もう1台の iPhone で じゅんび"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prepare a second iPhone"
+          }
+        }
+      }
+    },
+    "メインの iPhone の Muse アプリを ひらいて、設定 > デバイス で「Developer Mode」を オンに してください。ペアリングには この もう1台が ひつようです。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メインの iPhone の Muse アプリを ひらいて、設定 > デバイス で「Developer Mode」を オンに してください。ペアリングには この もう1台が ひつようです。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open the Muse app on your main iPhone and turn on Developer Mode in Settings > Devices. You'll need this second phone for pairing."
+          }
+        }
+      }
+    },
+    "SDK トークンを 発行": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SDK トークンを 発行"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get an SDK token"
+          }
+        }
+      }
+    },
+    "パソコンの ブラウザで gadgets.muse.ai を ひらいて、SDK トークンを 発行してください (アカウントに 1つ、50台まで 共用できます)。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パソコンの ブラウザで gadgets.muse.ai を ひらいて、SDK トークンを 発行してください (アカウントに 1つ、50台まで 共用できます)。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open gadgets.muse.ai in your computer's browser and issue an SDK token (one token per account, shared by up to 50 devices)."
+          }
+        }
+      }
+    },
+    "トークンを このアプリに 保存": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "トークンを このアプリに 保存"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save the token in this app"
+          }
+        }
+      }
+    },
+    "このアプリの 設定 (ホーム画面の 顔を 長押し) を ひらいて、トークンを はりつけて「保存」を おしてください。トークンは この端末の Keychain に 保存されます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このアプリの 設定 (ホーム画面の 顔を 長押し) を ひらいて、トークンを はりつけて「保存」を おしてください。トークンは この端末の Keychain に 保存されます。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open this app's Settings (long-press the face on the home screen), paste the token, and tap Save. The token is stored in this device's Keychain."
+          }
+        }
+      }
+    },
+    "ペアリング": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ペアリング"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pair"
+          }
+        }
+      }
+    },
+    "設定の「ペアリング待機を開始」を おしたら、もう1台の Muse アプリで「デバイスを追加」を ひらき、MuseGadget ではじまる 名前を えらんでください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定の「ペアリング待機を開始」を おしたら、もう1台の Muse アプリで「デバイスを追加」を ひらき、MuseGadget ではじまる 名前を えらんでください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap “Start pairing” in Settings, then open “Add Device” in the Muse app on your other phone and choose the name starting with MuseGadget."
+          }
+        }
+      }
+    },
+    "完了": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完了"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done"
+          }
+        }
+      }
+    },
+    "つながると アバターが 自動で 同期されます。ホーム画面の 大きな「はなす」ボタンで 話しかけてください。カメラボタンでは 写真を 撮って 声で 質問できます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "つながると アバターが 自動で 同期されます。ホーム画面の 大きな「はなす」ボタンで 話しかけてください。カメラボタンでは 写真を 撮って 声で 質問できます。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Once connected, your avatar syncs automatically. Use the big “Talk” button on the home screen to talk, and the camera button to take a photo and ask about it by voice."
+          }
+        }
+      }
+    },
+    "設定を ひらく": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定を ひらく"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Settings"
+          }
+        }
+      }
+    },
+    "とじる": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "とじる"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close"
+          }
+        }
+      }
+    },
+    "メモ: 開発版は 署名の 期限 (7日) が くると 起動できなくなります。そのときは Mac の Xcode から Run し直してください。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メモ: 開発版は 署名の 期限 (7日) が くると 起動できなくなります。そのときは Mac の Xcode から Run し直してください。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Note: development builds stop launching when the signing expires (7 days). When that happens, run the app again from Xcode on your Mac."
+          }
+        }
+      }
+    },
+    "よびかけの なまえ": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "よびかけの なまえ"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wake name"
+          }
+        }
+      }
+    },
+    "あなたの Muse の なまえに あわせてね。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "あなたの Muse の なまえに あわせてね。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Match it to your Muse's name."
+          }
+        }
+      }
+    },
+    "とうろくを クリア": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "とうろくを クリア"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear registration"
+          }
+        }
+      }
+    },
+    "よびかけを とうろくする": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "よびかけを とうろくする"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Register your wake phrase"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}
