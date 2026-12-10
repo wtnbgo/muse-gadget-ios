@@ -16,9 +16,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "AA0000000000000000000006"
-               BuildableName = "MuseGadgetSE2.app"
-               BlueprintName = "MuseGadgetSE2"
-               ReferencedContainer = "container:MuseGadgetSE2.xcodeproj">
+               BuildableName = "MuseGadget.app"
+               BlueprintName = "MuseGadget"
+               ReferencedContainer = "container:MuseGadget.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -45,9 +45,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "AA0000000000000000000006"
-            BuildableName = "MuseGadgetSE2.app"
-            BlueprintName = "MuseGadgetSE2"
-            ReferencedContainer = "container:MuseGadgetSE2.xcodeproj">
+            BuildableName = "MuseGadget.app"
+            BlueprintName = "MuseGadget"
+            ReferencedContainer = "container:MuseGadget.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </LaunchAction>
@@ -62,9 +62,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "AA0000000000000000000006"
-            BuildableName = "MuseGadgetSE2.app"
-            BlueprintName = "MuseGadgetSE2"
-            ReferencedContainer = "container:MuseGadgetSE2.xcodeproj">
+            BuildableName = "MuseGadget.app"
+            BlueprintName = "MuseGadget"
+            ReferencedContainer = "container:MuseGadget.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>

@@ -7,7 +7,7 @@
 	objects = {
 
 /* Begin PBXFileReference section */
-		AA0000000000000000000001 /* MuseGadgetSE2.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MuseGadgetSE2.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA0000000000000000000001 /* MuseGadget.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MuseGadget.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -40,7 +40,7 @@
 		AA0000000000000000000005 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				AA0000000000000000000001 /* MuseGadgetSE2.app */,
+				AA0000000000000000000001 /* MuseGadget.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -48,9 +48,9 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		AA0000000000000000000006 /* MuseGadgetSE2 */ = {
+		AA0000000000000000000006 /* MuseGadget */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = AA0000000000000000000007 /* Build configuration list for PBXNativeTarget "MuseGadgetSE2" */;
+			buildConfigurationList = AA0000000000000000000007 /* Build configuration list for PBXNativeTarget "MuseGadget" */;
 			buildPhases = (
 				AA0000000000000000000008 /* Sources */,
 				AA0000000000000000000003 /* Frameworks */,
@@ -63,9 +63,9 @@
 			fileSystemSynchronizedGroups = (
 				AA0000000000000000000002 /* App */,
 			);
-			name = MuseGadgetSE2;
-			productName = MuseGadgetSE2;
-			productReference = AA0000000000000000000001 /* MuseGadgetSE2.app */;
+			name = MuseGadget;
+			productName = MuseGadget;
+			productReference = AA0000000000000000000001 /* MuseGadget.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -83,7 +83,7 @@
 					};
 				};
 			};
-			buildConfigurationList = AA000000000000000000000B /* Build configuration list for PBXProject "MuseGadgetSE2" */;
+			buildConfigurationList = AA000000000000000000000B /* Build configuration list for PBXProject "MuseGadget" */;
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -96,7 +96,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				AA0000000000000000000006 /* MuseGadgetSE2 */,
+				AA0000000000000000000006 /* MuseGadget */,
 			);
 		};
 /* End PBXProject section */
@@ -154,7 +154,7 @@
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				MARKETING_VERSION = 0.1;
-				PRODUCT_BUNDLE_IDENTIFIER = io.github.wtnbgo.musegadgetse2;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.wtnbgo.musegadget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -177,7 +177,7 @@
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				MARKETING_VERSION = 0.1;
-				PRODUCT_BUNDLE_IDENTIFIER = io.github.wtnbgo.musegadgetse2;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.wtnbgo.musegadget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -189,7 +189,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		AA0000000000000000000007 /* Build configuration list for PBXNativeTarget "MuseGadgetSE2" */ = {
+		AA0000000000000000000007 /* Build configuration list for PBXNativeTarget "MuseGadget" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				AA000000000000000000000E /* Debug */,
@@ -198,7 +198,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		AA000000000000000000000B /* Build configuration list for PBXProject "MuseGadgetSE2" */ = {
+		AA000000000000000000000B /* Build configuration list for PBXProject "MuseGadget" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				AA000000000000000000000C /* Debug */,

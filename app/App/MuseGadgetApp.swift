@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct MuseGadgetSE2App: App {
+struct MuseGadgetApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()

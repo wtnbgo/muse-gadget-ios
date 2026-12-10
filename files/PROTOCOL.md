@@ -100,7 +100,7 @@ SE2 アプリ ──WSS+Noise──> hatch.metaaivm.com ──> ユーザーの 
 
 - control stream (`POST /api/gadget/control`, service=gadget) を開き、`link.register` を送って
   ACK (status 200) を待つ。登録が完了するとサーバからエージェント名が配信される。
-- 送る内容の要点: `node_id`, `display_name: "MuseGadgetSE2"`, `platform: "ios"`,
+- 送る内容の要点: `node_id`, `display_name: "MuseGadget"`, `platform: "ios"`,
   `version: "1.0.0"`, `device_family: "gadget"`, `model_id: "iphone-se2-gadget"`,
   `metadata.model_name: "iPhone SE2"`, `is_wakeup_supported: false`, `commands_v2`。
   - `model_id` は `[a-z0-9-]{1,64}`、`muse-` 始まりは予約。`metadata.model_name` は印字可能 ASCII。

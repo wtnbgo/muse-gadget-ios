@@ -1,8 +1,8 @@
-# iPhone SE2 Muse ガジェット
+# Muse Gadget for iPhone
 
 [English](README.en.md)
 
-手持ちの iPhone SE (第2世代) を、iOS はそのままに、自作アプリで
+手持ちの iPhone を、iOS はそのままに、自作アプリで
 自分の Muse (Meta のパーソナル AI エージェント) 専用の対話ガジェットに
 するプロジェクトです。大きなボタンを押して話しかけると、自分の Muse が
 答えてくれる、Charm 的な専用端末を目指しています。

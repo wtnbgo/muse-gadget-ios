@@ -50,7 +50,7 @@ final class LinkClient {
     private let lock = NSLock()
 
     var nodeID: String = ""
-    var displayName: String = "MuseGadgetSE2"
+    var displayName: String = "MuseGadget"
     var version: String = "999.0.0"
     /// device.guide の Markdown (4096 バイト以内)。設定すると commands_v2 に
     /// device.guide を載せ、invoke にも応答する。

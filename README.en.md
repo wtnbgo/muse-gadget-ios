@@ -1,8 +1,8 @@
-# iPhone SE2 Muse Gadget
+# Muse Gadget for iPhone
 
 [日本語](README.md)
 
-Turn a spare iPhone SE (2nd generation) into a dedicated conversation
+Turn a spare iPhone into a dedicated conversation
 gadget for your own Muse (Meta's personal AI agent) — without replacing
 iOS. Press one big button, talk, and your Muse answers: a Charm-like
 single-purpose device built around your own agent.

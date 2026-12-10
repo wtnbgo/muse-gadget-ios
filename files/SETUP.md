@@ -26,7 +26,7 @@
 ### 2. ビルドして iPhone に入れる
 
 1. このリポジトリを Mac に clone する
-2. Xcode で `app/MuseGadgetSE2.xcodeproj` を開く
+2. Xcode で `app/MuseGadget.xcodeproj` を開く
 3. ターゲットの Signing で自分のチームを選ぶ (無料の Personal Team で可)
 4. 実行先に USB 接続した iPhone を選び、Run する
 5. iPhone 側で「設定 → 一般 → VPNとデバイス管理」から開発者を信頼する
