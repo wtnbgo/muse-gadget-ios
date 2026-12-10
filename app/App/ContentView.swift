@@ -27,7 +27,7 @@ struct ContentView: View {
 
                 // 今の もち のアバター (お仕事中の動画ループ) を出す。
                 // 長押しで設定画面を開くのは従来どおり。
-                AvatarImage()
+                AvatarImage(syncRevision: runtime.avatarRevision)
                     .frame(width: 200, height: 200)
                     .onLongPressGesture { showSettings = true }
 
@@ -142,12 +142,23 @@ struct ContentView: View {
     }
 }
 
-/// バンドルした現在のアバター (お仕事中バリアントの動画) を角丸カードでループ再生する。
-/// 動画が無い場合はポスター画像、それも無ければ従来の描画顔にフォールバックする。
+/// アバター表示。会話経由で同期した画像があればそれを最優先で出し (ユーザーの
+/// 現在の設定に追従する)、無ければバンドルした お仕事中バリアントの動画、
+/// ポスター画像、描画顔の順にフォールバックする。同期画像は静止画なので、
+/// 呼吸するようにゆっくり上下させる。
 struct AvatarImage: View {
+    var syncRevision: Int = 0
+    @State private var syncedImage: UIImage?
+    @State private var bob = false
+
     var body: some View {
         Group {
-            if let url = Bundle.main.url(forResource: "avatar_working", withExtension: "mp4") {
+            if let syncedImage {
+                Image(uiImage: syncedImage)
+                    .resizable()
+                    .scaledToFit()
+                    .offset(y: bob ? -4 : 4)
+            } else if let url = Bundle.main.url(forResource: "avatar_working", withExtension: "mp4") {
                 LoopingVideoView(url: url)
             } else if let path = Bundle.main.path(forResource: "avatar_working", ofType: "png"),
                       let uiImage = UIImage(contentsOfFile: path) {
@@ -161,6 +172,16 @@ struct AvatarImage: View {
         .background(Color.white)
         .clipShape(RoundedRectangle(cornerRadius: 36))
         .shadow(color: .black.opacity(0.08), radius: 10, y: 4)
+        .onAppear { reloadSynced() }
+        .onChange(of: syncRevision) { _, _ in reloadSynced() }
+    }
+
+    private func reloadSynced() {
+        guard let data = AvatarStore.data(), let image = UIImage(data: data) else { return }
+        syncedImage = image
+        withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {
+            bob = true
+        }
     }
 }
 
@@ -342,6 +363,15 @@ struct SettingsView: View {
                     Task { await runtime.testChat() }
                 }
                 .buttonStyle(.borderedProminent)
+                Button("アバターを 同期する") {
+                    Task { await runtime.syncAvatar() }
+                }
+                .buttonStyle(.bordered)
+                if !runtime.avatarSyncText.isEmpty {
+                    Text(runtime.avatarSyncText)
+                        .font(.system(size: 14, design: .rounded))
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Divider().padding(.horizontal, 24)

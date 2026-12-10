@@ -1,0 +1,33 @@
+import Foundation
+
+/// 会話経由で同期したアバター画像の保存場所 (Application Support)。
+/// バンドル済みスナップショットとは別に、ユーザーの現在の設定を保持する。
+enum AvatarStore {
+    private static let lastSyncKey = "avatarLastSyncAt"
+
+    static var fileURL: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        return base.appendingPathComponent("avatar_synced.img")
+    }
+
+    static func data() -> Data? {
+        try? Data(contentsOf: fileURL)
+    }
+
+    static func save(_ data: Data) {
+        try? data.write(to: fileURL, options: .atomic)
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: lastSyncKey)
+    }
+
+    static var lastSync: Date? {
+        let t = UserDefaults.standard.double(forKey: lastSyncKey)
+        return t > 0 ? Date(timeIntervalSince1970: t) : nil
+    }
+
+    /// 同期済み画像が無い、または前回同期から24時間以上経っていたら要同期。
+    static var needsSync: Bool {
+        guard data() != nil, let last = lastSync else { return true }
+        return Date().timeIntervalSince(last) > 24 * 3600
+    }
+}

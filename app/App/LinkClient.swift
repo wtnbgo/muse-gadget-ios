@@ -444,9 +444,78 @@ final class LinkClient {
         return try await postAndWaitReply(chatBody: chatBody, sessionID: sessionID, timeoutSeconds: timeoutSeconds)
     }
 
+    /// アバター同期: 専用チャットで依頼し、返信に含まれる画像 (添付データ/URL、
+    /// または本文中の画像 URL) を取得する。依頼文自体に手順を書いてあるので、
+    /// 相手の Muse が読めば実行できる。
+    func syncAvatar(sessionID: String, timeoutSeconds: Double = 120) async throws -> Data {
+        let text = "（アバター同期リクエスト）この端末に表示するあなたのアバターを同期します。あなたの現在のプロフィール画像（アバター）の画像ファイルを、この返信に添付してください。添付できない場合は、画像ファイルのURLを1つだけ文章に含めてください。文章は短くて構いません。"
+        let chatBody = try JSONSerialization.data(withJSONObject: [
+            "message": text,
+            "output_modality": "text",
+            "device_id": nodeID,
+            "session_id": sessionID,
+        ])
+        let collector = try await postAndCollect(chatBody: chatBody, sessionID: sessionID, timeoutSeconds: timeoutSeconds)
+        if let b64 = collector.imageDataBase64,
+           let data = Data(base64Encoded: b64), Self.looksLikeImage(data) {
+            GadgetLog.shared.add("avatar: 添付データで取得 (\(data.count) bytes)")
+            return data
+        }
+        var candidates = collector.imageURLs
+        if let reply = collector.finishedReply ?? collector.bestText {
+            candidates += Self.extractImageURLs(from: reply)
+        }
+        for candidate in candidates {
+            guard let url = URL(string: candidate) else { continue }
+            if let (data, _) = try? await URLSession.shared.data(from: url), Self.looksLikeImage(data) {
+                GadgetLog.shared.add("avatar: URL から取得 (\(data.count) bytes)")
+                return data
+            }
+        }
+        GadgetLog.shared.add("avatar: 返信に画像が見つかりませんでした")
+        throw LinkError.badResponse
+    }
+
+    /// 画像らしいバイト列か (PNG/JPEG/GIF/WebP のマジックで判定)。
+    static func looksLikeImage(_ data: Data) -> Bool {
+        guard data.count > 12 else { return false }
+        let head = [UInt8](data.prefix(12))
+        if head[0] == 0x89, head[1] == 0x50, head[2] == 0x4E, head[3] == 0x47 { return true }  // PNG
+        if head[0] == 0xFF, head[1] == 0xD8 { return true }  // JPEG
+        if head[0] == 0x47, head[1] == 0x49, head[2] == 0x46 { return true }  // GIF
+        if head[0] == 0x52, head[1] == 0x49, head[2] == 0x46, head[3] == 0x46,
+           head[8] == 0x57, head[9] == 0x45, head[10] == 0x42, head[11] == 0x50 { return true }  // WebP
+        return false
+    }
+
+    /// 本文から URL を抽出し、画像らしいもの (拡張子や avatar を含む) を優先して返す。
+    static func extractImageURLs(from text: String) -> [String] {
+        guard let regex = try? NSRegularExpression(pattern: #"https?://[^\s<>"')\]]+"#) else { return [] }
+        let range = NSRange(text.startIndex..., in: text)
+        let found = regex.matches(in: text, range: range).compactMap { match -> String? in
+            guard let r = Range(match.range, in: text) else { return nil }
+            return String(text[r])
+        }
+        func score(_ url: String) -> Int {
+            let lower = url.lowercased()
+            var s = 0
+            if lower.contains(".png") || lower.contains(".jpg") || lower.contains(".jpeg") || lower.contains(".webp") || lower.contains(".gif") { s += 2 }
+            if lower.contains("avatar") { s += 1 }
+            return s
+        }
+        return found.sorted { score($0) > score($1) }
+    }
+
+    private func postAndWaitReply(chatBody: Data, sessionID: String, timeoutSeconds: Double) async throws -> String {
+        let collector = try await postAndCollect(chatBody: chatBody, sessionID: sessionID, timeoutSeconds: timeoutSeconds)
+        if let reply = collector.finishedReply { return reply }
+        if let partial = collector.bestText { return partial }
+        throw LinkError.timeout
+    }
+
     /// /chat/stream へ投稿し、/chat/subscribe のイベントから回答を組み立てる共通処理。
     /// 専用サイドチャット (session_id) を使うことで、イベントの対応付けを単純にする。
-    private func postAndWaitReply(chatBody: Data, sessionID: String, timeoutSeconds: Double) async throws -> String {
+    private func postAndCollect(chatBody: Data, sessionID: String, timeoutSeconds: Double) async throws -> ReplyCollector {
         let collector = ReplyCollector(sessionID: sessionID)
         let subscribeBody = try JSONSerialization.data(withJSONObject: ["session_id": sessionID])
         func openSubscribe() async throws {
@@ -484,11 +553,10 @@ final class LinkClient {
 
         let deadline = Date().addingTimeInterval(timeoutSeconds)
         while Date() < deadline {
-            if let reply = collector.finishedReply { return reply }
+            if collector.finishedReply != nil { return collector }
             try await Task.sleep(nanoseconds: 250_000_000)
         }
-        if let partial = collector.bestText { return partial }
-        throw LinkError.timeout
+        return collector
     }
 }
 
@@ -501,6 +569,10 @@ private final class ReplyCollector {
     private var order: [String] = []
     private(set) var finishedReply: String?
     private(set) var bestText: String?
+    /// イベント内に見つけた画像添付 (base64) と画像 URL (アバター同期用)。
+    private(set) var imageDataBase64: String?
+    private(set) var imageURLs: [String] = []
+    private var probedImageItem = false
     private let lock = NSLock()
 
     init(sessionID: String) { self.sessionID = sessionID }
@@ -532,6 +604,7 @@ private final class ReplyCollector {
                 GadgetLog.shared.add("probe: message.assistant \(key) = \(value)")
             }
         }
+        scanForImages(event)
         let messageID = (payload["message_id"] as? String) ?? (event["message_id"] as? String) ?? "default"
 
         switch name {
@@ -553,6 +626,32 @@ private final class ReplyCollector {
             }
         default:
             break
+        }
+    }
+
+    /// イベント JSON を再帰的に走査し、画像らしい item (mime_type が image/*
+    /// または type が image) から base64 データと URL を拾う。
+    private func scanForImages(_ value: Any) {
+        if let dict = value as? [String: Any] {
+            let mime = dict["mime_type"] as? String
+            let type = dict["type"] as? String
+            if (mime?.hasPrefix("image/") ?? false) || type == "image" {
+                if !probedImageItem {
+                    probedImageItem = true
+                    GadgetLog.shared.add("probe: image item keys \(dict.keys.sorted())")
+                }
+                if imageDataBase64 == nil, let b64 = dict["data_base64"] as? String {
+                    imageDataBase64 = b64
+                }
+                for field in ["url", "download_url", "href"] {
+                    if let url = dict[field] as? String, !imageURLs.contains(url) {
+                        imageURLs.append(url)
+                    }
+                }
+            }
+            for child in dict.values { scanForImages(child) }
+        } else if let array = value as? [Any] {
+            for child in array { scanForImages(child) }
         }
     }
 }

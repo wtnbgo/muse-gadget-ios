@@ -6,6 +6,9 @@ import Foundation
 final class GadgetRuntime: ObservableObject {
     @Published var setupStateText: String = "ペアリング待機は まだ"
     @Published var isProvisioned: Bool = false
+    /// アバター同期の状態表示と、同期完了でホーム画面を再描画するための版数。
+    @Published var avatarSyncText: String = ""
+    @Published var avatarRevision: Int = 0
 
     let identity: GadgetIdentity
     private var peripheral: GadgetPeripheral?
@@ -111,6 +114,10 @@ final class GadgetRuntime: ObservableObject {
             linkClient = client
             GadgetLog.shared.add("link: 登録完了 (オンライン)")
             setupStateText = "Muse に つながっています"
+            // アバターが未同期/古ければ、裏で会話経由の同期をかける
+            if AvatarStore.needsSync {
+                Task { await self.syncAvatar() }
+            }
             return client
         } catch {
             GadgetLog.shared.add("link: 接続失敗 \(describe(error))")
@@ -148,6 +155,38 @@ final class GadgetRuntime: ObservableObject {
             ])
         }
         return try await client.sendVoiceAndWaitReply(wavData: wavData, sessionID: gadgetSessionID)
+    }
+
+    /// 会話経由でアバターを同期する (依頼→返信の画像添付/URL→保存)。
+    /// 接続が切れていたら1回だけ繋ぎ直して再試行する (音声送信と同じ方針)。
+    func syncAvatar() async {
+        avatarSyncText = "アバターを 同期中…"
+        do {
+            try await syncAvatarOnce()
+        } catch {
+            GadgetLog.shared.add("avatar: 失敗 \(describe(error)) — 再接続して再試行します")
+            linkClient?.disconnect()
+            linkClient = nil
+            do {
+                try await syncAvatarOnce()
+            } catch {
+                avatarSyncText = "アバター同期で失敗: \(describe(error))"
+                GadgetLog.shared.add("avatar: 再試行も失敗 \(describe(error))")
+            }
+        }
+    }
+
+    private func syncAvatarOnce() async throws {
+        guard let client = await ensureConnected() else {
+            throw NSError(domain: "GadgetRuntime", code: 2, userInfo: [
+                NSLocalizedDescriptionKey: "ペアリング情報が まだ ありません",
+            ])
+        }
+        let data = try await client.syncAvatar(sessionID: gadgetSessionID)
+        AvatarStore.save(data)
+        avatarRevision += 1
+        avatarSyncText = "アバターは 同期ずみ"
+        GadgetLog.shared.add("avatar: 同期 ok (\(data.count) bytes)")
     }
 
     func testChat() async {
