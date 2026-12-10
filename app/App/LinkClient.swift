@@ -447,15 +447,19 @@ final class LinkClient {
     /// アバター同期: 専用チャットで依頼し、返信に含まれる画像 (添付データ/URL、
     /// または本文中の画像 URL) を取得する。依頼文自体に手順を書いてあるので、
     /// 相手の Muse が読めば実行できる。
-    func syncAvatar(sessionID: String, timeoutSeconds: Double = 120) async throws -> Data {
-        let text = "（アバター同期リクエスト）この端末に表示するあなたのアバターを同期します。あなたの現在のプロフィール画像（アバター）の画像ファイルを、この返信に添付してください。添付できない場合は、画像ファイルのURLを1つだけ文章に含めてください。文章は短くて構いません。"
+    func syncAvatar(sessionID: String, timeoutSeconds: Double = 180) async throws -> Data {
+        let text = "（アバター同期リクエスト）この端末に表示するあなたのアバターを同期します。あなたの現在のプロフィール画像（アバター）の画像ファイルのURLを、https:// で始まる文字列として返信の本文の中にそのまま1つ含めてください。添付ファイルやリンク記法ではなく、本文にURLを直接書いてください。文章は短くて構いません。"
         let chatBody = try JSONSerialization.data(withJSONObject: [
             "message": text,
             "output_modality": "text",
             "device_id": nodeID,
             "session_id": sessionID,
         ])
-        let collector = try await postAndCollect(chatBody: chatBody, sessionID: sessionID, timeoutSeconds: timeoutSeconds)
+        // 最初のテキスト返信で止めず、画像が拾えるまで粘る (URL が後続の
+        // 返信で届くことがあるため)。
+        let collector = try await postAndCollect(
+            chatBody: chatBody, sessionID: sessionID, timeoutSeconds: timeoutSeconds,
+            stopWhen: { $0.hasImageSignal }, probeEvents: true)
         if let b64 = collector.imageDataBase64,
            let data = Data(base64Encoded: b64), Self.looksLikeImage(data) {
             GadgetLog.shared.add("avatar: 添付データで取得 (\(data.count) bytes)")
@@ -515,8 +519,13 @@ final class LinkClient {
 
     /// /chat/stream へ投稿し、/chat/subscribe のイベントから回答を組み立てる共通処理。
     /// 専用サイドチャット (session_id) を使うことで、イベントの対応付けを単純にする。
-    private func postAndCollect(chatBody: Data, sessionID: String, timeoutSeconds: Double) async throws -> ReplyCollector {
+    /// stopWhen を渡すと、通常の「返信が確定したら終わり」の代わりに
+    /// その条件が満たされるまで (または時間切れまで) 購読を続ける。
+    private func postAndCollect(chatBody: Data, sessionID: String, timeoutSeconds: Double,
+                                stopWhen: ((ReplyCollector) -> Bool)? = nil,
+                                probeEvents: Bool = false) async throws -> ReplyCollector {
         let collector = ReplyCollector(sessionID: sessionID)
+        collector.probeEvents = probeEvents
         let subscribeBody = try JSONSerialization.data(withJSONObject: ["session_id": sessionID])
         func openSubscribe() async throws {
             _ = try await streamingRequest(
@@ -553,7 +562,11 @@ final class LinkClient {
 
         let deadline = Date().addingTimeInterval(timeoutSeconds)
         while Date() < deadline {
-            if collector.finishedReply != nil { return collector }
+            if let stopWhen {
+                if stopWhen(collector) { return collector }
+            } else if collector.finishedReply != nil {
+                return collector
+            }
             try await Task.sleep(nanoseconds: 250_000_000)
         }
         return collector
@@ -573,7 +586,19 @@ private final class ReplyCollector {
     private(set) var imageDataBase64: String?
     private(set) var imageURLs: [String] = []
     private var probedImageItem = false
+    /// アバター同期時の診断用: 届いたイベント名を初出時にログへ残す。
+    var probeEvents = false
+    private var seenEventNames: Set<String> = []
     private let lock = NSLock()
+
+    /// 画像が拾えた兆候 (添付データ、添付 URL、または本文中の URL)。
+    var hasImageSignal: Bool {
+        if imageDataBase64 != nil || !imageURLs.isEmpty { return true }
+        if let text = finishedReply ?? bestText {
+            return !LinkClient.extractImageURLs(from: text).isEmpty
+        }
+        return false
+    }
 
     init(sessionID: String) { self.sessionID = sessionID }
 
@@ -584,6 +609,11 @@ private final class ReplyCollector {
         while let newline = buffer.firstIndex(of: 0x0A) {
             let line = buffer.subdata(in: 0..<newline)
             buffer.removeSubrange(0...newline)
+            // 画像走査は handleLine の形式ガードより前に、行全体に対して行う
+            // (添付が想定外の形で届いても拾えるように)。
+            if let any = try? JSONSerialization.jsonObject(with: line) {
+                scanForImages(any)
+            }
             handleLine(line)
         }
     }
@@ -596,6 +626,10 @@ private final class ReplyCollector {
         else { return }
         let eventSession = (payload["session_id"] as? String) ?? (event["session_id"] as? String)
         guard eventSession == sessionID else { return }
+        if probeEvents, !seenEventNames.contains(name) {
+            seenEventNames.insert(name)
+            GadgetLog.shared.add("probe: event \(name)")
+        }
         // probe (アバター同期の調査): 最初の assistant メッセージの構造だけを残す
         if name == "message.assistant", !ReplyCollector.probedAssistant {
             ReplyCollector.probedAssistant = true

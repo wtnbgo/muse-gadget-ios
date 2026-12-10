@@ -114,8 +114,11 @@ final class GadgetRuntime: ObservableObject {
             linkClient = client
             GadgetLog.shared.add("link: 登録完了 (オンライン)")
             setupStateText = "Muse に つながっています"
-            // アバターが未同期/古ければ、裏で会話経由の同期をかける
-            if AvatarStore.needsSync {
+            // アバターが未同期/古ければ、裏で会話経由の同期をかける。
+            // 起動につき1回だけ (再接続のたびに発火させない — 2026-12-10 の
+            // リクエスト連打ループの教訓)。
+            if AvatarStore.needsSync, !didKickAvatarSync {
+                didKickAvatarSync = true
                 Task { await self.syncAvatar() }
             }
             return client
@@ -158,21 +161,22 @@ final class GadgetRuntime: ObservableObject {
     }
 
     /// 会話経由でアバターを同期する (依頼→返信の画像添付/URL→保存)。
-    /// 接続が切れていたら1回だけ繋ぎ直して再試行する (音声送信と同じ方針)。
+    /// 実行中は重ねて走らせない。失敗しても自動リトライはしない
+    /// (2026-12-10、失敗→再接続→自動同期が連鎖してリクエストを
+    /// 連打するループになった反省。リトライは手動ボタンから)。
+    private var avatarSyncInFlight = false
+    private var didKickAvatarSync = false
+
     func syncAvatar() async {
+        if avatarSyncInFlight { return }
+        avatarSyncInFlight = true
+        defer { avatarSyncInFlight = false }
         avatarSyncText = "アバターを 同期中…"
         do {
             try await syncAvatarOnce()
         } catch {
-            GadgetLog.shared.add("avatar: 失敗 \(describe(error)) — 再接続して再試行します")
-            linkClient?.disconnect()
-            linkClient = nil
-            do {
-                try await syncAvatarOnce()
-            } catch {
-                avatarSyncText = "アバター同期で失敗: \(describe(error))"
-                GadgetLog.shared.add("avatar: 再試行も失敗 \(describe(error))")
-            }
+            avatarSyncText = "アバター同期で失敗: \(describe(error))"
+            GadgetLog.shared.add("avatar: 失敗 \(describe(error))")
         }
     }
 
