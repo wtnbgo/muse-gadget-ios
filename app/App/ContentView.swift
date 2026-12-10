@@ -158,8 +158,12 @@ struct ContentView: View {
 
     /// 録音開始 (ボタンとキーワード呼びかけの共通経路)。
     private func startRecording() async {
+        // 録音側がオーディオセッションを組み替える前に、聞き取り係を
+        // 必ず止める (動いたまま組み替えるとエンジン側で例外になる)。
+        wakeListener.stop()
         guard await recorder.requestPermission() else {
             latestReply = "マイクの しようが きょか されなかったよ。\nせっていで ゆうこうに してね。"
+            updateWakeListening()
             return
         }
         do {
@@ -167,6 +171,7 @@ struct ContentView: View {
             state = .listening
         } catch {
             latestReply = "ろくおんを はじめられなかったよ。"
+            updateWakeListening()
         }
     }
 

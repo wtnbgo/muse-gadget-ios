@@ -77,9 +77,11 @@ final class WakeWordListener: ObservableObject {
                 }
             }
             let input = engine.inputNode
-            let format = input.outputFormat(forBus: 0)
             input.removeTap(onBus: 0)
-            input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak request] buffer, _ in
+            // format は nil (ノードの実フォーマットに任せる)。outputFormat を
+            // 渡すと、エンジン起動前の値 (44.1kHz 等) とハードウェア側の
+            // 実フォーマットが食い違って "format mismatch" 例外で落ちる。
+            input.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak request] buffer, _ in
                 request?.append(buffer)
             }
             engine.prepare()
