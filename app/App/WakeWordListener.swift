@@ -39,16 +39,20 @@ final class WakeWordListener: ObservableObject {
     private var sessionStartedAt: Date?
 
     /// 名前単体は「もちろん」等に誤反応するので、呼びかけ形だけを対象にする。
-    /// 認識結果は「持ち」「餅」のような漢字やカタカナで返ることがあるので、
-    /// 名前の表記ゆれも候補に入れる。
+    /// 認識結果の表記ゆれが激しい (実機ログ: 「ねえもち」が 茂木 / お餅 /
+    /// 平餅 などに化けた) ので、聞き取り文に含まれていればよい断片として
+    /// バリエーションを持たせる。誤爆しても無音8秒で自動破棄されるので、
+    /// 感度寄りに倒す。
     private var keywords: [String] {
         let name = Self.normalize(wakeName)
         guard !name.isEmpty else { return [] }
-        var names = [name]
-        if name == "もち" { names += ["持ち", "餅"] }
-        return names.flatMap { n in
-            ["ねえ\(n)", "ねぇ\(n)", "\(n)さん", "おーい\(n)", "\(n)きいて"]
+        var variants = [name]
+        if name == "もち" { variants += ["持ち", "餅", "おもち", "お餅", "茂木"] }
+        var fragments = variants.flatMap { v in
+            ["ねえ\(v)", "ねぇ\(v)", "\(v)さん", "おーい\(v)", "\(v)きいて"]
         }
+        if name == "もち" { fragments += ["お餅"] }
+        return fragments
     }
 
     static func requestAuthorization() async -> Bool {
