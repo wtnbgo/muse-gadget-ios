@@ -11,3 +11,7 @@ build-*/
 *.app.dSYM/
 
 .DS_Store
+
+# 個人のアバター素材は同梱しない (初期表示は NOIMAGE、同期で取得)
+app/App/avatar_working.*
+app/App/avatar.png

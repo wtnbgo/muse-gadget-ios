@@ -153,25 +153,25 @@ final class GadgetRuntime: ObservableObject {
         }
     }
 
-    /// 写真 (JPEG) を送って回答テキストを返す。接続が切れていたら
+    /// 写真 (JPEG) と質問を送って回答テキストを返す。接続が切れていたら
     /// 音声と同じく1回だけ繋ぎ直して再送する。
-    func sendImage(_ jpegData: Data) async throws -> String {
+    func sendImage(_ jpegData: Data, question: String) async throws -> String {
         GadgetLog.shared.add("image: 送信開始 (\(jpegData.count) bytes)")
         do {
-            let reply = try await sendImageOnce(jpegData)
+            let reply = try await sendImageOnce(jpegData, question: question)
             GadgetLog.shared.add("image: 応答 ok (\(reply.count) 文字)")
             return reply
         } catch {
             GadgetLog.shared.add("image: 失敗 \(describe(error)) — 再接続して再送します")
             linkClient?.disconnect()
             linkClient = nil
-            let reply = try await sendImageOnce(jpegData)
+            let reply = try await sendImageOnce(jpegData, question: question)
             GadgetLog.shared.add("image: 再送で 応答 ok (\(reply.count) 文字)")
             return reply
         }
     }
 
-    private func sendImageOnce(_ jpegData: Data) async throws -> String {
+    private func sendImageOnce(_ jpegData: Data, question: String) async throws -> String {
         guard let client = await ensureConnected() else {
             throw NSError(domain: "GadgetRuntime", code: 1, userInfo: [
                 NSLocalizedDescriptionKey: "ペアリング情報が まだ ありません",
@@ -179,8 +179,19 @@ final class GadgetRuntime: ObservableObject {
         }
         return try await client.sendImageAndWaitReply(
             jpegData: jpegData,
-            question: "この写真に何が写っていますか？短く教えてください。",
+            question: question,
             sessionID: gadgetSessionID)
+    }
+
+    /// 音声お返事のイベント形を調べる probe (設定画面から手動実行)。
+    func probeVoice() async {
+        guard let client = await ensureConnected() else {
+            setupStateText = "ペアリング情報が まだ ありません"
+            return
+        }
+        setupStateText = "お返事の声を しらべています…"
+        await client.probeVoiceReply(sessionID: gadgetSessionID)
+        setupStateText = "probe が終わりました (ログを見てください)"
     }
 
     private func sendVoiceOnce(_ wavData: Data) async throws -> String {
@@ -226,16 +237,20 @@ final class GadgetRuntime: ObservableObject {
         avatarRevision += 1
         avatarSyncText = "アバターは 同期ずみ"
         GadgetLog.shared.add("avatar: 同期 ok (\(data.count) bytes)")
-        // 静止画が新しいものに変わった (または動画がまだ無い) ら動画も取りに行く。
-        // 動画の失敗は静止画の同期成功を打ち消さない。
-        if avatarChanged || !AvatarStore.videoExists() {
+        // 静止画が新しいものに変わったら全バリアントを、そうでなければ
+        // 未取得のバリアントだけを取りに行く。1つの失敗で全体は止めない。
+        let variants = AvatarStore.usedVariants.filter {
+            avatarChanged || !AvatarStore.videoExists(variant: $0)
+        }
+        for variant in variants {
             do {
-                let (video, _) = try await client.syncAvatarVideo(sessionID: gadgetSessionID)
-                AvatarStore.saveVideo(video)
+                let (video, _) = try await client.syncAvatarVideo(
+                    sessionID: gadgetSessionID, variant: variant)
+                AvatarStore.saveVideo(video, variant: variant)
                 avatarRevision += 1
-                GadgetLog.shared.add("avatar: 動画も同期 ok (\(video.count) bytes)")
+                GadgetLog.shared.add("avatar: 動画 (\(variant)) も同期 ok (\(video.count) bytes)")
             } catch {
-                GadgetLog.shared.add("avatar: 動画の同期は失敗 (静止画で表示します)")
+                GadgetLog.shared.add("avatar: 動画 (\(variant)) の同期は失敗 (他で表示します)")
             }
         }
     }

@@ -427,6 +427,20 @@ final class LinkClient {
         return try await postAndWaitReply(chatBody: chatBody, sessionID: sessionID, timeoutSeconds: timeoutSeconds)
     }
 
+    /// 音声お返事 (output_modality=voice) のイベント形を調べる probe。
+    /// イベント名と音声 item のキーをログに残すだけで、再生はまだしない。
+    func probeVoiceReply(sessionID: String) async {
+        guard let chatBody = try? JSONSerialization.data(withJSONObject: [
+            "message": "「こんにちは」とだけ短く返事してください。",
+            "output_modality": "voice",
+            "device_id": nodeID,
+            "session_id": sessionID,
+        ]) else { return }
+        _ = try? await postAndCollect(
+            chatBody: chatBody, sessionID: sessionID, timeoutSeconds: 90, probeEvents: true)
+        GadgetLog.shared.add("probe: voice reply の収集おわり")
+    }
+
     /// JPEG 画像を送り、回答テキストを待つ (公式 send_image と同形式、2MiB まで)。
     func sendImageAndWaitReply(jpegData: Data, question: String, sessionID: String, timeoutSeconds: Double = 120) async throws -> String {
         guard !jpegData.isEmpty, jpegData.count <= 2 * 1024 * 1024 else { throw LinkError.closed }
@@ -497,10 +511,10 @@ final class LinkClient {
         throw LinkError.badResponse
     }
 
-    /// アバター動画 (working バリアント) の同期。静止画と同じく presentation の
+    /// アバター動画 (バリアント別) の同期。静止画と同じく presentation の
     /// URL から取る。返り値は (データ, 取得元 URL)。
-    func syncAvatarVideo(sessionID: String, timeoutSeconds: Double = 180) async throws -> (Data, String?) {
-        let text = "（アバター動画同期リクエスト）この端末に表示するあなたのアバター動画を同期します。あなたの現在のアバターの「working」バリアントの動画ファイル (mp4) のURLを、https:// で始まる文字列として返信の本文の中にそのまま1つ含めるか、そのファイルを提示してください。文章は短くて構いません。"
+    func syncAvatarVideo(sessionID: String, variant: String = "working", timeoutSeconds: Double = 180) async throws -> (Data, String?) {
+        let text = "（アバター動画同期リクエスト）この端末に表示するあなたのアバター動画を同期します。あなたの現在のアバターの「\(variant)」バリアントの動画ファイル (mp4) を提示してください。文章は短くて構いません。"
         let chatBody = try JSONSerialization.data(withJSONObject: [
             "message": text,
             "output_modality": "text",
@@ -657,6 +671,7 @@ private final class ReplyCollector {
     private(set) var bestText: String?
     /// イベント内に見つけた画像添付 (base64) と画像 URL (アバター同期用)。
     private(set) var imageDataBase64: String?
+    private var probedAudioItem = false
     private(set) var imageURLs: [String] = []
     /// イベント内に見つけた動画 URL (アバター動画同期用)。
     private(set) var videoURLs: [String] = []
@@ -784,6 +799,10 @@ private final class ReplyCollector {
             }
             let mime = dict["mime_type"] as? String
             let type = dict["type"] as? String
+            if (mime?.hasPrefix("audio/") ?? false), !probedAudioItem {
+                probedAudioItem = true
+                GadgetLog.shared.add("probe: audio item keys \(dict.keys.sorted()) mime=\(mime ?? "?") hasData=\(dict["data_base64"] != nil)")
+            }
             if (mime?.hasPrefix("image/") ?? false) || type == "image" {
                 if !probedImageItem {
                     probedImageItem = true

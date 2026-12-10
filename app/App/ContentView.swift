@@ -15,6 +15,8 @@ struct ContentView: View {
     @State private var latestReply: String = "まだ おへんじは ないよ。\n「はなす」を おして はなしかけてね。"
     @State private var showSettings = false
     @State private var showCamera = false
+    /// 撮影済みで、音声質問の録音を待っている写真。
+    @State private var pendingImage: Data?
     @StateObject private var runtime = GadgetRuntime()
     @StateObject private var recorder = VoiceRecorder()
     @StateObject private var wakeListener = WakeWordListener()
@@ -31,7 +33,7 @@ struct ContentView: View {
 
                 // 今の もち のアバター (お仕事中の動画ループ) を出す。
                 // 長押しで設定画面を開くのは従来どおり。
-                AvatarImage(syncRevision: runtime.avatarRevision)
+                AvatarImage(syncRevision: runtime.avatarRevision, faceVariant: avatarVariant)
                     .frame(width: 200, height: 200)
                     .onLongPressGesture { showSettings = true }
 
@@ -119,7 +121,9 @@ struct ContentView: View {
             CameraPicker { image in
                 showCamera = false
                 if let image, let jpeg = Self.jpegForSending(image) {
-                    Task { await sendPhoto(jpeg) }
+                    // 撮ったら続けて声で質問する (録音が終わったら写真+質問で送信)
+                    pendingImage = jpeg
+                    Task { await startRecording() }
                 }
             }
             .ignoresSafeArea()
@@ -192,6 +196,16 @@ struct ContentView: View {
         }
     }
 
+    /// 画面状態に対応するアバター動画バリアント。
+    private var avatarVariant: String {
+        switch state {
+        case .idle: return "idle"
+        case .listening: return "waking"
+        case .thinking: return "working"
+        case .speaking: return "making_something"
+        }
+    }
+
     /// キーワード待機の有効/無効と画面状態に合わせて聞き取り係を動かす。
     /// 録音・送信・お返事の間はマイクが競合するので止める。
     private func updateWakeListening() {
@@ -203,26 +217,11 @@ struct ContentView: View {
         }
     }
 
-    /// 録音を破棄して待機に戻る (送信しない)。
+    /// 録音を破棄して待機に戻る (送信しない)。写真待ちも一緒に破棄する。
     private func cancelRecording() {
         _ = recorder.stop()
+        pendingImage = nil
         state = .idle
-    }
-
-    /// 撮った写真を送って回答をカードに出す (音声と同じ状態遷移)。
-    private func sendPhoto(_ jpeg: Data) async {
-        state = .thinking
-        do {
-            let reply = try await runtime.sendImage(jpeg)
-            latestReply = reply
-            state = .speaking
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
-                if state == .speaking { state = .idle }
-            }
-        } catch {
-            latestReply = "おへんじが もらえなかったよ。\n(\(error.localizedDescription))"
-            state = .idle
-        }
     }
 
     /// 送信用に長辺 1280px へ縮小し、2MiB に収まるまで JPEG 品質を落とす。
@@ -247,10 +246,30 @@ struct ContentView: View {
 
     private func finishRecording() async {
         guard let wav = recorder.stop(), !wav.isEmpty else {
+            pendingImage = nil
             state = .idle
             return
         }
         state = .thinking
+        // 写真待ちがある場合は、録音を文字起こしして写真への質問として送る
+        if let image = pendingImage {
+            pendingImage = nil
+            let question = await SpeechTranscriber.transcribe(wavData: wav)
+                ?? "この写真に何が写っていますか？短く教えてください。"
+            GadgetLog.shared.add("image: 質問「\(question.prefix(30))」")
+            do {
+                let reply = try await runtime.sendImage(image, question: question)
+                latestReply = reply
+                state = .speaking
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                    if state == .speaking { state = .idle }
+                }
+            } catch {
+                latestReply = "おへんじが もらえなかったよ。\n(\(error.localizedDescription))"
+                state = .idle
+            }
+            return
+        }
         do {
             let reply = try await runtime.sendVoiceNote(wav)
             latestReply = reply
@@ -265,33 +284,27 @@ struct ContentView: View {
     }
 }
 
-/// アバター表示。会話経由で同期した動画 (working バリアント) → 同期した
-/// 静止画 → バンドルした お仕事中バリアントの動画 → ポスター画像 → 描画顔の
-/// 順で出す (ユーザーの現在の設定に追従する)。同期静止画は呼吸するように
-/// ゆっくり上下させる。
+/// アバター表示。初期状態は NOIMAGE (描画顔) で、初回接続時の同期で
+/// 取得したものに差し替わる。優先順位は、状態に対応する同期動画 →
+/// working 動画 → 同期静止画 → 描画顔。バンドル素材は持たない
+/// (個人のアバターを同梱しないため。公開方針とも一致)。
 struct AvatarImage: View {
     var syncRevision: Int = 0
+    var faceVariant: String = "idle"
     @State private var syncedImage: UIImage?
-    @State private var syncedVideoURL: URL?
+    @State private var videoURLs: [String: URL] = [:]
     @State private var bob = false
 
     var body: some View {
         Group {
-            if let syncedVideoURL {
-                LoopingVideoView(url: syncedVideoURL)
-                    .id(syncedVideoURL)
+            if let url = videoURLs[faceVariant] ?? videoURLs["working"] {
+                LoopingVideoView(url: url)
+                    .id(url)
             } else if let syncedImage {
                 Image(uiImage: syncedImage)
                     .resizable()
                     .scaledToFit()
                     .offset(y: bob ? -4 : 4)
-            } else if let url = Bundle.main.url(forResource: "avatar_working", withExtension: "mp4") {
-                LoopingVideoView(url: url)
-            } else if let path = Bundle.main.path(forResource: "avatar_working", ofType: "png"),
-                      let uiImage = UIImage(contentsOfFile: path) {
-                Image(uiImage: uiImage)
-                    .resizable()
-                    .scaledToFit()
             } else {
                 MochiFace(state: .idle)
             }
@@ -304,9 +317,11 @@ struct AvatarImage: View {
     }
 
     private func reloadSynced() {
-        if AvatarStore.videoExists() {
-            syncedVideoURL = AvatarStore.videoFileURL
+        var urls: [String: URL] = [:]
+        for variant in AvatarStore.usedVariants where AvatarStore.videoExists(variant: variant) {
+            urls[variant] = AvatarStore.videoFileURL(variant: variant)
         }
+        videoURLs = urls
         guard let data = AvatarStore.data(), let image = UIImage(data: data) else { return }
         syncedImage = image
         withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {
@@ -503,6 +518,10 @@ struct SettingsView: View {
                 .buttonStyle(.borderedProminent)
                 Button("アバターを 同期する") {
                     Task { await runtime.syncAvatar() }
+                }
+                .buttonStyle(.bordered)
+                Button("お返事の声を しらべる") {
+                    Task { await runtime.probeVoice() }
                 }
                 .buttonStyle(.bordered)
                 if !runtime.avatarSyncText.isEmpty {

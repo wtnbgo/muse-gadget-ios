@@ -20,18 +20,23 @@ enum AvatarStore {
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: lastSyncKey)
     }
 
-    // MARK: - 動画 (working バリアント)
+    // MARK: - 動画バリアント (状態ごとに差し替える)
 
-    static var videoFileURL: URL {
-        fileURL.deletingLastPathComponent().appendingPathComponent("avatar_synced.mp4")
+    /// アプリの状態表示に使うバリアント。
+    static let usedVariants = ["working", "idle", "waking", "making_something"]
+
+    static func videoFileURL(variant: String) -> URL {
+        // working は移行前の保存名 (avatar_synced.mp4) をそのまま使う
+        let name = variant == "working" ? "avatar_synced.mp4" : "avatar_synced_\(variant).mp4"
+        return fileURL.deletingLastPathComponent().appendingPathComponent(name)
     }
 
-    static func videoExists() -> Bool {
-        FileManager.default.fileExists(atPath: videoFileURL.path)
+    static func videoExists(variant: String) -> Bool {
+        FileManager.default.fileExists(atPath: videoFileURL(variant: variant).path)
     }
 
-    static func saveVideo(_ data: Data) {
-        try? data.write(to: videoFileURL, options: .atomic)
+    static func saveVideo(_ data: Data, variant: String) {
+        try? data.write(to: videoFileURL(variant: variant), options: .atomic)
     }
 
     // MARK: - 静止画の取得元 URL (アバター変更の検知用)
