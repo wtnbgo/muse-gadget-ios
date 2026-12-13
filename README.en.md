@@ -35,7 +35,8 @@ implementation as the specification. No SDK code is included.
 - Pairing requires a second phone running the Muse app (Developer Mode)
 - With a free Personal Team signature, the app expires after 7 days
   (run it again from Xcode to revive it)
-- Spoken replies (TTS) are not implemented yet; replies are text only
+- Spoken replies (TTS) are an opt-in feature: on iOS 18 or later, they are enabled only when a reference voice clip named reply-reference.wav is bundled with the app (a one-time model download of about 1.46 GiB happens on first use). Without the clip, replies remain text only, as before
+- The voice model for spoken replies is Irodori-TTS-v5-Small-MF by Aratako (model card: https://huggingface.co/Aratako/Irodori-TTS-v5-Small-MF); the Core ML build is downloaded from https://huggingface.co/AILogDev/Irodori-TTS-v5-Small-MF-CoreML. It is MIT-licensed with additional ethical-use terms (no cloning a real person's voice without consent, no use for misinformation). Synthesis uses the Corvelis/irodori-tts-coreml package (Apache-2.0)
 - The wake-word feature is experimental and sealed off by default
   (`WakeFeature.isEnabled`); recognition is unreliable
 - This app contains no Gadget SDK token. Each user enters a token

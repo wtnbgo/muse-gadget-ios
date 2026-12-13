@@ -33,7 +33,8 @@
   必要です
 - 無料の Personal Team 署名では 7 日で期限が切れます (Xcode から
   Run し直せば復活します)
-- 音声でのお返事 (TTS) は未実装です (回答はテキスト表示のみ)
+- 音声でのお返事 (TTS) は任意機能です: iOS 18 以降で、参照音声 reply-reference.wav をアプリに同梱した場合だけ有効になります (初回に約1.46 GiB のモデルを取得します)。同梱しない場合は従来どおりテキスト表示のみです
+- お返事の音声モデルは Irodori-TTS-v5-Small-MF (Aratako 作、モデルカード: https://huggingface.co/Aratako/Irodori-TTS-v5-Small-MF) で、Core ML 版は https://huggingface.co/AILogDev/Irodori-TTS-v5-Small-MF-CoreML から取得します。ライセンスは MIT で、追加の倫理条件 (同意のない実在の人物の声の複製や、誤情報目的の利用は禁止) が付きます。合成には Corvelis/irodori-tts-coreml (Apache-2.0) を使います
 - キーワード呼びかけ (ウェイクワード) は実験実装のため封印中です
   (`WakeFeature.isEnabled` で有効化できますが、認識は不安定です)
 - このアプリに Gadget SDK トークンは含まれません。利用者各自が

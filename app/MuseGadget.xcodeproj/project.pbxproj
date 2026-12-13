@@ -6,6 +6,10 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		BB00000000000000000000B1 /* IrodoriTTSV5 in Frameworks */ = {isa = PBXBuildFile; productRef = BB00000000000000000000D1 /* IrodoriTTSV5 */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXFileReference section */
 		AA0000000000000000000001 /* MuseGadget.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MuseGadget.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -23,6 +27,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				BB00000000000000000000B1 /* IrodoriTTSV5 in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -64,6 +69,9 @@
 				AA0000000000000000000002 /* App */,
 			);
 			name = MuseGadget;
+			packageProductDependencies = (
+				BB00000000000000000000D1 /* IrodoriTTSV5 */,
+			);
 			productName = MuseGadget;
 			productReference = AA0000000000000000000001 /* MuseGadget.app */;
 			productType = "com.apple.product-type.application";
@@ -91,6 +99,9 @@
 				Base,
 			);
 			mainGroup = AA0000000000000000000004;
+			packageReferences = (
+				BB00000000000000000000P1 /* XCRemoteSwiftPackageReference "irodori-tts-coreml" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = AA0000000000000000000005 /* Products */;
 			projectDirPath = "";
@@ -120,6 +131,25 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		BB00000000000000000000P1 /* XCRemoteSwiftPackageReference "irodori-tts-coreml" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/Corvelis/irodori-tts-coreml";
+			requirement = {
+				kind = exactVersion;
+				version = 0.3.1;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		BB00000000000000000000D1 /* IrodoriTTSV5 */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = BB00000000000000000000P1 /* XCRemoteSwiftPackageReference "irodori-tts-coreml" */;
+			productName = IrodoriTTSV5;
+		};
+/* End XCSwiftPackageProductDependency section */
 
 /* Begin XCBuildConfiguration section */
 		AA000000000000000000000C /* Debug */ = {

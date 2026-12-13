@@ -196,6 +196,8 @@ struct ContentView: View {
         // 録音側がオーディオセッションを組み替える前に、聞き取り係を
         // 必ず止める (動いたまま組み替えるとエンジン側で例外になる)。
         wakeListener.stop()
+        // 読み上げ中なら止める (自分の声を録音しないため)。
+        if #available(iOS 18.0, *) { ReplySpeaker.shared.stop() }
         guard await recorder.requestPermission() else {
             latestReply = "マイクの しようが きょか されなかったよ。\nせっていで ゆうこうに してね。"
             updateWakeListening()
@@ -274,6 +276,7 @@ struct ContentView: View {
             do {
                 let reply = try await runtime.sendImage(image, question: question)
                 latestReply = reply
+                if #available(iOS 18.0, *) { ReplySpeaker.shared.speak(reply) }
                 state = .speaking
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
                     if state == .speaking { state = .idle }
@@ -287,6 +290,7 @@ struct ContentView: View {
         do {
             let reply = try await runtime.sendVoiceNote(wav)
             latestReply = reply
+            if #available(iOS 18.0, *) { ReplySpeaker.shared.speak(reply) }
             state = .speaking
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
                 if state == .speaking { state = .idle }
