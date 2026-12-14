@@ -61,6 +61,8 @@ final class LinkClient {
     /// 接続が意図せず切れたときの通知 (死活監視・自動再接続用)。
     var onConnectionLost: (() -> Void)?
     private var intentionalClose = false
+    /// 接続が死んだか (購読待ちのポーリングを即座に打ち切るため)。
+    private var connectionDead = false
     private var pingTask: Task<Void, Never>?
 
     // MARK: - VM discovery
@@ -101,6 +103,7 @@ final class LinkClient {
 
     func connect(noiseHost: String, vm: VM) async throws {
         intentionalClose = false
+        connectionDead = false
         let host = noiseHost.isEmpty ? "hatch.metaaivm.com" : noiseHost
         let vmID = vm.vmID.isEmpty ? vm.vmName : vm.vmID
         // vm_id のハイフンを %2D にエンコードするとサーバが VM を引けず
@@ -141,6 +144,7 @@ final class LinkClient {
 
     func disconnect() {
         intentionalClose = true
+        connectionDead = true
         pingTask?.cancel()
         pingTask = nil
         receiveTask?.cancel()
@@ -155,7 +159,10 @@ final class LinkClient {
         lock.lock()
         let all = pending
         pending.removeAll()
+        let register = registerContinuation
+        registerContinuation = nil
         lock.unlock()
+        register?.resume(throwing: LinkError.closed)
         for p in all.values {
             p.continuation?.resume(throwing: LinkError.closed)
             p.statusContinuation?.resume(throwing: LinkError.closed)
@@ -209,6 +216,7 @@ final class LinkClient {
                     break
                 }
             }
+            self.connectionDead = true
             if !self.intentionalClose {
                 GadgetLog.shared.add("link: 接続が切れました")
                 self.pingTask?.cancel()
@@ -758,6 +766,9 @@ final class LinkClient {
             } else if collector.finishedReply != nil {
                 return collector
             }
+            // 購読ストリームは status 受信後に continuation が無くなるので、
+            // 切断時はここで即座に打ち切る (120秒待ちっぱなしにしない)。
+            if connectionDead { throw LinkError.closed }
             try await Task.sleep(nanoseconds: 250_000_000)
         }
         return collector

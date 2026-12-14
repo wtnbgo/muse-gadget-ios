@@ -22,6 +22,8 @@ final class GadgetRuntime: ObservableObject {
     @Published var pushedImage: UIImage?
     private var pushedClearTask: Task<Void, Never>?
     private let voicePlayer = VoiceReplyPlayer()
+    /// 声のおへんじの世代。割り込み (stopSpeaking) 後に届いた音声を捨てる。
+    private var voiceGeneration = 0
 
     let identity: GadgetIdentity
     private var peripheral: GadgetPeripheral?
@@ -102,11 +104,25 @@ final class GadgetRuntime: ObservableObject {
         return error.localizedDescription
     }
 
+    private var connectTask: Task<LinkClient?, Never>?
+
     /// 資格情報があれば VM へ接続して link.register まで済ませる。
     /// ペアリング直後に Muse アプリが「デバイスがオンラインになったか」を
     /// 待つため、プロビジョニング完了と起動時には自動で接続する。
+    /// 接続試行は1つに束ねる。再接続ループと送信リトライが同時に走っても
+    /// 二重に link.register しない (MainActor でも await 中は再入するため)。
     @discardableResult
     func ensureConnected() async -> LinkClient? {
+        if let linkClient { return linkClient }
+        if let connectTask { return await connectTask.value }
+        let task = Task { await self.performConnect() }
+        connectTask = task
+        let client = await task.value
+        connectTask = nil
+        return client
+    }
+
+    private func performConnect() async -> LinkClient? {
         if let linkClient { return linkClient }
         guard let data = KeychainStore.get(account: Self.provisionedKey),
               let dict = try? JSONSerialization.jsonObject(with: data) as? [String: String],
@@ -189,23 +205,31 @@ final class GadgetRuntime: ObservableObject {
     /// テキスト表示は成立しているので、ログだけ残して黙る)。
     private func speakIfEnabled(_ result: (text: String, messageID: String?, client: LinkClient)) {
         guard voiceReplyEnabled, let messageID = result.messageID else { return }
-        Task { await speakReply(messageID: messageID, client: result.client) }
+        // 音声の取得中から「話している」扱いにして、取得に時間がかかっても
+        // ホーム画面の状態が先に待機へ戻らないようにする。
+        isSpeaking = true
+        voiceGeneration += 1
+        let generation = voiceGeneration
+        Task { await speakReply(messageID: messageID, client: result.client, generation: generation) }
     }
 
-    private func speakReply(messageID: String, client: LinkClient) async {
+    private func speakReply(messageID: String, client: LinkClient, generation: Int) async {
         do {
             let mp3 = try await client.fetchTTS(messageID: messageID)
+            guard generation == voiceGeneration else { return }
             GadgetLog.shared.add("voice: おへんじ音声 ok (\(mp3.count) bytes)")
-            if voicePlayer.play(mp3) {
-                isSpeaking = true
+            if !voicePlayer.play(mp3) {
+                isSpeaking = false
             }
         } catch {
             GadgetLog.shared.add("voice: おへんじ音声の取得に失敗 \(describe(error))")
+            if generation == voiceGeneration { isSpeaking = false }
         }
     }
 
     /// 再生中の声のおへんじを止める (はなすボタンの割り込み用)。
     func stopSpeaking() {
+        voiceGeneration += 1
         voicePlayer.stop()
         isSpeaking = false
     }
@@ -266,7 +290,9 @@ final class GadgetRuntime: ObservableObject {
                 voiceReply: true)
             setupStateText = "おへんじ: \(reply.text.prefix(80))"
             if let messageID = reply.messageID {
-                await speakReply(messageID: messageID, client: client)
+                isSpeaking = true
+                voiceGeneration += 1
+                await speakReply(messageID: messageID, client: client, generation: voiceGeneration)
             } else {
                 GadgetLog.shared.add("voice: 返信に message_id がありませんでした")
             }
@@ -405,7 +431,7 @@ final class GadgetRuntime: ObservableObject {
             }
             do {
                 let (data, _) = try await URLSession.shared.data(from: url)
-                guard let image = UIImage(data: data) else {
+                guard data.count <= 12 * 1024 * 1024, let image = UIImage(data: data) else {
                     return (false, nil, "could not decode image")
                 }
                 pushedImage = image
