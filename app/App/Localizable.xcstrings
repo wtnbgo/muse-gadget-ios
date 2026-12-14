@@ -307,23 +307,6 @@
         }
       }
     },
-    "お返事の声を しらべる": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "お返事の声を しらべる"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Probe voice reply"
-          }
-        }
-      }
-    },
     "初期設定ガイドを みる": {
       "extractionState": "manual",
       "localizations": {
@@ -422,40 +405,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "No pairing info yet"
-          }
-        }
-      }
-    },
-    "お返事の声を しらべています…": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "お返事の声を しらべています…"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Probing the voice reply…"
-          }
-        }
-      }
-    },
-    "probe が終わりました (ログを見てください)": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "probe が終わりました (ログを見てください)"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Probe finished (see the log)"
           }
         }
       }
@@ -885,23 +834,6 @@
         }
       }
     },
-    "お返事の声の probe": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "お返事の声の probe"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Voice reply probe"
-          }
-        }
-      }
-    },
     "を しています…": {
       "extractionState": "manual",
       "localizations": {
@@ -932,6 +864,91 @@
           "stringUnit": {
             "state": "translated",
             "value": "Deleted"
+          }
+        }
+      }
+    },
+    "おへんじを 声で よむ": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "おへんじを 声で よむ"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read replies aloud"
+          }
+        }
+      }
+    },
+    "お返事の声を テストする": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "お返事の声を テストする"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Test the reply voice"
+          }
+        }
+      }
+    },
+    "お返事の声の テスト": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "お返事の声の テスト"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reply voice test"
+          }
+        }
+      }
+    },
+    "お返事の声を テストしています…": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "お返事の声を テストしています…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Testing the reply voice…"
+          }
+        }
+      }
+    },
+    "接続が 切れました。再接続します…": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続が 切れました。再接続します…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connection lost. Reconnecting…"
           }
         }
       }

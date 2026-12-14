@@ -197,12 +197,17 @@ SE2 アプリは通常の iOS アプリでもあるので、Gadget プロトコ�
 - 写真 + 音声で質問 (撮る → 自動で録音 → 端末内文字起こしを質問文に)
 
 次バッチ (優先順):
-1. 音声のお返事 (Phase B): probe ボタンを設定画面に追加済み。
-   output_modality=voice のイベント形を確認してから再生を実装する
-2. 接続の死活監視 (切断検知 → 自動再接続)。公式クライアントに
-   アプリ層 ping は見当たらなかったため、WS レベルの ping か
-   subscribe の再試行で様子を見る
-3. Phase D (Speech 文字起こしで長尺メモ)、Phase E (display.text 受信)
+1. ~~音声のお返事 (Phase B)~~ 実装済み (2026-12-14): 公式 Linux
+   クライアントで経路を確認 — output_modality=voice で送り、返信の
+   message_id で GET /api/voice/tts-stream から MP3 を取得して再生。
+   読み上げ向けに device=mcu-wearable (短い平文) も併用。実機確認待ち
+2. ~~接続の死活監視~~ 実装済み (2026-12-14): 公式と同じ WS ping
+   20 秒間隔 + 切断検知で自動再接続 (バックオフ)。実機確認待ち
+3. ~~Phase E の一部 (display.text 受信)~~ 実装済み (2026-12-14):
+   display.text / display.draw_url / display.show_animation を
+   commands_v2 に宣言し、ホーム画面にカード表示。実機確認待ち
+4. Phase D (Speech 文字起こしで長尺メモ)、Phase E 残り
+   (push 通知・確認ボタン・Touch ID 承認)
 
 ## 6.6 公開 (v1) に向けた計画 (2026-12-10)
 

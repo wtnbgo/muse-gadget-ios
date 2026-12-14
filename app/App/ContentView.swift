@@ -49,6 +49,33 @@ struct ContentView: View {
                     .frame(height: 40)
                     .opacity(state == .listening ? 1 : 0)
 
+                // Muse から display.text / display.draw_url で送られてきた
+                // 表示物。タップで消える。
+                if let pushedImage = runtime.pushedImage {
+                    Image(uiImage: pushedImage)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxHeight: 220)
+                        .clipShape(RoundedRectangle(cornerRadius: 24))
+                        .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
+                        .padding(.horizontal, 24)
+                        .onTapGesture { runtime.clearPushed() }
+                } else if let pushedText = runtime.pushedText {
+                    Text(pushedText)
+                        .font(.system(size: 20, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Color(red: 0.20, green: 0.28, blue: 0.38))
+                        .multilineTextAlignment(.center)
+                        .padding(16)
+                        .frame(maxWidth: .infinity)
+                        .background(
+                            RoundedRectangle(cornerRadius: 24)
+                                .fill(Color(red: 0.90, green: 0.96, blue: 1.0))
+                                .shadow(color: .black.opacity(0.06), radius: 8, y: 3)
+                        )
+                        .padding(.horizontal, 24)
+                        .onTapGesture { runtime.clearPushed() }
+                }
+
                 // 最新の回答だけを大きく出す (履歴は持たない)。
                 // 長い回答はカードの中でスクロールできるようにする。
                 ScrollView {
@@ -173,6 +200,9 @@ struct ContentView: View {
             }
         }
         .onChange(of: state) { _, _ in updateWakeListening() }
+        .onChange(of: runtime.isSpeaking) { _, speaking in
+            if !speaking, state == .speaking { state = .idle }
+        }
         .onChange(of: wakeWordEnabled) { _, _ in updateWakeListening() }
         .onChange(of: wakeName) { _, _ in
             wakeListener.stop()
@@ -193,6 +223,10 @@ struct ContentView: View {
 
     /// 録音開始 (ボタンとキーワード呼びかけの共通経路)。
     private func startRecording() async {
+        // 声のおへんじが再生中なら止める。送られてきた表示物も新しい
+        // 会話の開始で消す (display.text の約束どおり)。
+        runtime.stopSpeaking()
+        runtime.clearPushed()
         // 録音側がオーディオセッションを組み替える前に、聞き取り係を
         // 必ず止める (動いたまま組み替えるとエンジン側で例外になる)。
         wakeListener.stop()
@@ -276,7 +310,7 @@ struct ContentView: View {
                 latestReply = reply
                 state = .speaking
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
-                    if state == .speaking { state = .idle }
+                    if state == .speaking, !runtime.isSpeaking { state = .idle }
                 }
             } catch {
                 latestReply = String(localized: "おへんじが もらえなかったよ。") + "\n(\(error.localizedDescription))"
@@ -289,7 +323,7 @@ struct ContentView: View {
             latestReply = reply
             state = .speaking
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
-                if state == .speaking { state = .idle }
+                if state == .speaking, !runtime.isSpeaking { state = .idle }
             }
         } catch {
             latestReply = String(localized: "おへんじが もらえなかったよ。") + "\n(\(error.localizedDescription))"
@@ -564,8 +598,13 @@ struct SettingsView: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 3) { clearedFlash = false }
                 }
                 .buttonStyle(.bordered)
-                Button("お返事の声を しらべる") {
-                    runBusy("お返事の声の probe") { await runtime.probeVoice() }
+                Toggle(isOn: $runtime.voiceReplyEnabled) {
+                    Text("おへんじを 声で よむ")
+                }
+                .font(.system(size: 15, design: .rounded))
+                .padding(.horizontal, 40)
+                Button("お返事の声を テストする") {
+                    runBusy("お返事の声の テスト") { await runtime.testVoiceReply() }
                 }
                 .buttonStyle(.bordered)
                 .disabled(busyLabel != nil)

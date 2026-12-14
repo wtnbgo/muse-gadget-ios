@@ -17,14 +17,18 @@ implementation as the specification. No SDK code is included.
 ## Features
 
 - **Talk**: Press the big button and speak; your voice reaches your Muse
-  and the reply comes back as text. Recording stops and sends
-  automatically when you finish speaking
+  and the reply is shown as text and read aloud (can be turned off in
+  settings). Recording stops and sends automatically when you finish
+  speaking
 - **Show**: Take a photo and ask about it by voice; Muse answers about
   the picture (the question is transcribed on-device)
 - **Avatar sync**: Your Muse's current avatar (still image and videos)
   syncs to the device and changes with the app's state (idle / listening /
   thinking / replying). The initial state is NOIMAGE; no personal assets
   are bundled
+- **Pushed display**: Muse can show a text or image card on the home
+  screen with `display.text` / `display.draw_url`
+  (`display.show_animation` clears it)
 - **Setup guide**: On first launch, the app walks you through pairing
 - **Japanese / English UI**
 
@@ -35,7 +39,6 @@ implementation as the specification. No SDK code is included.
 - Pairing requires a second phone running the Muse app (Developer Mode)
 - With a free Personal Team signature, the app expires after 7 days
   (run it again from Xcode to revive it)
-- Spoken replies (TTS) are not implemented yet; replies are text only
 - The wake-word feature is experimental and sealed off by default
   (`WakeFeature.isEnabled`); recognition is unreliable
 - This app contains no Gadget SDK token. Each user enters a token

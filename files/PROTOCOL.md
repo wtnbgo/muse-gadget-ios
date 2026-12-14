@@ -228,3 +228,28 @@ Muse が現在のアバター画像を添付して返し、アプリが返信ペ
 - `linux/src/musegadget/` — pairing.py / ble_setup.py / link_client.py / muse_api.py /
   muse_turn.py / noise/ が事実上の仕様。
 - `esp32/` — ble_server.c の get_version 応答や version.txt (1.0.0) を照合に使用。
+
+## 音声のお返事 (TTS) — 2026-12-14 公式 Linux クライアントで確認
+
+- 送信時に `output_modality: "voice"` を付けると、その返信は音声
+  モダリティになる。あわせて `device: "mcu-wearable"` を付けると
+  読み上げ向けの短い平文で返る (dictation 指定、任意)。
+- 返信イベントの `payload.message_id` を使って、同じ Noise リンクで
+  `GET /api/voice/tts-stream?message_id=<id>` (Accept: audio/mpeg)
+  を叩くと MP3 が返る。404 のときは旧経路 `/voice/tts-stream`。
+  TTS エンドポイントは音声モダリティの返信にしか使えない。
+- 公式実装は `linux/src/musegadget/link_client.py` の `stream_tts`。
+
+## デバイスコマンド受信 — 2026-12-14
+
+- 制御ストリーム (`POST /api/gadget/control`) は双方向。VM からは
+  `{"method":"link.invoke","id":...,"command":"display.text","params":{...}}`
+  が届き、端末は `{"method":"link.result","id":<同じ id>,"ok":true,
+  "payload":{...}}` (失敗時は `"ok":false,"error":"..."`) で返す。
+- 使えるコマンドは `link.register` の `commands_v2` 宣言で決まる。
+  本アプリは `device.guide` に加え `display.text` (text 必須、
+  duration_ms 任意)、`display.draw_url` (https url 必須)、
+  `display.show_animation` (消去) を宣言する。ESP32 SDK の語彙に合わせた
+  (公式 ESP32 に display.text は無く画像系のみ。text は CYD 自作分と同じ)。
+- 制御ストリームの keepalive は長さ 0 のメッセージ。接続の死活は
+  公式クライアントと同じ WebSocket ping 20 秒間隔で見る。

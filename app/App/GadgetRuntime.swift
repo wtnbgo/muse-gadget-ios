@@ -1,4 +1,6 @@
+import AVFoundation
 import Foundation
+import UIKit
 
 /// identity / BLE / セットアップ状態機械を束ねる実行時オブジェクト。
 /// トークンと資格情報は Keychain に置く (旧 UserDefaults 保存からは初回に移行)。
@@ -9,6 +11,17 @@ final class GadgetRuntime: ObservableObject {
     /// アバター同期の状態表示と、同期完了でホーム画面を再描画するための版数。
     @Published var avatarSyncText: String = ""
     @Published var avatarRevision: Int = 0
+    /// おへんじを声で読むか (既定 ON)。OFF ならテキスト表示だけ。
+    @Published var voiceReplyEnabled: Bool {
+        didSet { UserDefaults.standard.set(voiceReplyEnabled, forKey: "voiceReplyEnabled") }
+    }
+    /// 声のおへんじを再生中か (ホーム画面の状態表示用)。
+    @Published var isSpeaking: Bool = false
+    /// Muse から display.text / display.draw_url で送られてきた表示物。
+    @Published var pushedText: String?
+    @Published var pushedImage: UIImage?
+    private var pushedClearTask: Task<Void, Never>?
+    private let voicePlayer = VoiceReplyPlayer()
 
     let identity: GadgetIdentity
     private var peripheral: GadgetPeripheral?
@@ -19,7 +32,11 @@ final class GadgetRuntime: ObservableObject {
     private static let provisionedKey = "provisionedCredentials"
 
     init() {
+        voiceReplyEnabled = UserDefaults.standard.object(forKey: "voiceReplyEnabled") as? Bool ?? true
         identity = GadgetIdentity.loadOrCreate()
+        voicePlayer.onFinish = { [weak self] in
+            Task { @MainActor in self?.isSpeaking = false }
+        }
         // 旧 UserDefaults 保存があれば Keychain へ移行する
         _ = KeychainStore.migrateString(userDefaultsKey: Self.tokenKey, account: Self.tokenKey)
         isProvisioned = KeychainStore.migrateData(
@@ -105,13 +122,26 @@ final class GadgetRuntime: ObservableObject {
             }
             let client = LinkClient()
             client.nodeID = identity.nodeID
+            client.onDeviceCommand = { [weak self] command, params in
+                guard let self else { return (false, nil, "app not ready") }
+                return await self.handleDeviceCommand(command, params: params)
+            }
+            client.onConnectionLost = { [weak self, weak client] in
+                Task { @MainActor in
+                    guard let self, let client else { return }
+                    self.handleConnectionLost(client)
+                }
+            }
             client.guide = """
-                # iPhone SE2 Muse Gadget
+                # Muse Gadget (iPhone)
 
-                A self-built Muse gadget on an iPhone SE (2nd generation): a dedicated \
-                talk-to-Muse terminal with a big friendly face and one large talk button. \
-                It has no owner commands beyond device.guide; Muse reaches the owner \
-                through this device's chat. The app is connected only while in the foreground.
+                A self-built Muse gadget on an iPhone: a dedicated talk-to-Muse \
+                terminal with the Muse avatar and one large talk button. The owner \
+                talks by voice (or shows a photo and asks by voice); replies appear \
+                as text and are read aloud. Muse can also push a text card or an \
+                image to the home screen with display.text / display.draw_url, and \
+                clear it with display.show_animation. The app is connected only \
+                while in the foreground, so commands fail when it is not open.
                 """
             try await client.connect(noiseHost: dict["noise_host"] ?? "", vm: vm)
             linkClient = client
@@ -140,17 +170,44 @@ final class GadgetRuntime: ObservableObject {
     func sendVoiceNote(_ wavData: Data) async throws -> String {
         GadgetLog.shared.add("voice: 送信開始 (\(wavData.count) bytes)")
         do {
-            let reply = try await sendVoiceOnce(wavData)
-            GadgetLog.shared.add("voice: 応答 ok (\(reply.count) 文字)")
-            return reply
+            let result = try await sendVoiceOnce(wavData)
+            GadgetLog.shared.add("voice: 応答 ok (\(result.text.count) 文字)")
+            speakIfEnabled(result)
+            return result.text
         } catch {
             GadgetLog.shared.add("voice: 失敗 \(describe(error)) — 再接続して再送します")
             linkClient?.disconnect()
             linkClient = nil
-            let reply = try await sendVoiceOnce(wavData)
-            GadgetLog.shared.add("voice: 再送で 応答 ok (\(reply.count) 文字)")
-            return reply
+            let result = try await sendVoiceOnce(wavData)
+            GadgetLog.shared.add("voice: 再送で 応答 ok (\(result.text.count) 文字)")
+            speakIfEnabled(result)
+            return result.text
         }
+    }
+
+    /// 声のおへんじが有効なら、返信の MP3 を取って再生する (失敗しても
+    /// テキスト表示は成立しているので、ログだけ残して黙る)。
+    private func speakIfEnabled(_ result: (text: String, messageID: String?, client: LinkClient)) {
+        guard voiceReplyEnabled, let messageID = result.messageID else { return }
+        Task { await speakReply(messageID: messageID, client: result.client) }
+    }
+
+    private func speakReply(messageID: String, client: LinkClient) async {
+        do {
+            let mp3 = try await client.fetchTTS(messageID: messageID)
+            GadgetLog.shared.add("voice: おへんじ音声 ok (\(mp3.count) bytes)")
+            if voicePlayer.play(mp3) {
+                isSpeaking = true
+            }
+        } catch {
+            GadgetLog.shared.add("voice: おへんじ音声の取得に失敗 \(describe(error))")
+        }
+    }
+
+    /// 再生中の声のおへんじを止める (はなすボタンの割り込み用)。
+    func stopSpeaking() {
+        voicePlayer.stop()
+        isSpeaking = false
     }
 
     /// 写真 (JPEG) と質問を送って回答テキストを返す。接続が切れていたら
@@ -158,29 +215,34 @@ final class GadgetRuntime: ObservableObject {
     func sendImage(_ jpegData: Data, question: String) async throws -> String {
         GadgetLog.shared.add("image: 送信開始 (\(jpegData.count) bytes)")
         do {
-            let reply = try await sendImageOnce(jpegData, question: question)
-            GadgetLog.shared.add("image: 応答 ok (\(reply.count) 文字)")
-            return reply
+            let result = try await sendImageOnce(jpegData, question: question)
+            GadgetLog.shared.add("image: 応答 ok (\(result.text.count) 文字)")
+            speakIfEnabled(result)
+            return result.text
         } catch {
             GadgetLog.shared.add("image: 失敗 \(describe(error)) — 再接続して再送します")
             linkClient?.disconnect()
             linkClient = nil
-            let reply = try await sendImageOnce(jpegData, question: question)
-            GadgetLog.shared.add("image: 再送で 応答 ok (\(reply.count) 文字)")
-            return reply
+            let result = try await sendImageOnce(jpegData, question: question)
+            GadgetLog.shared.add("image: 再送で 応答 ok (\(result.text.count) 文字)")
+            speakIfEnabled(result)
+            return result.text
         }
     }
 
-    private func sendImageOnce(_ jpegData: Data, question: String) async throws -> String {
+    private func sendImageOnce(_ jpegData: Data, question: String)
+        async throws -> (text: String, messageID: String?, client: LinkClient) {
         guard let client = await ensureConnected() else {
             throw NSError(domain: "GadgetRuntime", code: 1, userInfo: [
                 NSLocalizedDescriptionKey: "ペアリング情報が まだ ありません",
             ])
         }
-        return try await client.sendImageAndWaitReply(
+        let reply = try await client.sendImageAndWaitReply(
             jpegData: jpegData,
             question: question,
-            sessionID: gadgetSessionID)
+            sessionID: gadgetSessionID,
+            voiceReply: voiceReplyEnabled)
+        return (reply.text, reply.messageID, client)
     }
 
     /// 同期したアバターを消して NOIMAGE に戻す (設定画面から手動実行)。
@@ -190,25 +252,41 @@ final class GadgetRuntime: ObservableObject {
         GadgetLog.shared.add("avatar: 同期分を消去 (NOIMAGE に戻しました)")
     }
 
-    /// 音声お返事のイベント形を調べる probe (設定画面から手動実行)。
-    func probeVoice() async {
+    /// 音声モダリティで返事をもらい、MP3 を取って再生するテスト (設定画面)。
+    func testVoiceReply() async {
         guard let client = await ensureConnected() else {
             setupStateText = String(localized: "ペアリング情報が まだ ありません")
             return
         }
-        setupStateText = String(localized: "お返事の声を しらべています…")
-        await client.probeVoiceReply(sessionID: gadgetSessionID)
-        setupStateText = String(localized: "probe が終わりました (ログを見てください)")
+        setupStateText = String(localized: "お返事の声を テストしています…")
+        do {
+            let reply = try await client.sendChatAndWaitReply(
+                text: "「こんにちは」とだけ短く返事してください。",
+                sessionID: gadgetSessionID,
+                voiceReply: true)
+            setupStateText = "おへんじ: \(reply.text.prefix(80))"
+            if let messageID = reply.messageID {
+                await speakReply(messageID: messageID, client: client)
+            } else {
+                GadgetLog.shared.add("voice: 返信に message_id がありませんでした")
+            }
+        } catch {
+            setupStateText = "音声テストで失敗: \(describe(error))"
+        }
     }
 
-    private func sendVoiceOnce(_ wavData: Data) async throws -> String {
+    private func sendVoiceOnce(_ wavData: Data)
+        async throws -> (text: String, messageID: String?, client: LinkClient) {
         guard let client = await ensureConnected() else {
             throw NSError(domain: "GadgetRuntime", code: 1, userInfo: [
                 NSLocalizedDescriptionKey: setupStateText == "Muse に せつぞく中…"
                     ? "ペアリング情報が まだ ありません" : setupStateText,
             ])
         }
-        return try await client.sendVoiceAndWaitReply(wavData: wavData, sessionID: gadgetSessionID)
+        let reply = try await client.sendVoiceAndWaitReply(
+            wavData: wavData, sessionID: gadgetSessionID,
+            voiceReply: voiceReplyEnabled)
+        return (reply.text, reply.messageID, client)
     }
 
     /// 会話経由でアバターを同期する (依頼→返信の画像添付/URL→保存)。
@@ -275,7 +353,7 @@ final class GadgetRuntime: ObservableObject {
             let reply = try await client.sendChatAndWaitReply(
                 text: "こんにちは。Muse Gadget (iPhone の自作ガジェット) からのテストです。届いていたら短く返事して。",
                 sessionID: gadgetSessionID)
-            setupStateText = "おへんじ: \(reply.prefix(120))"
+            setupStateText = "おへんじ: \(reply.text.prefix(120))"
         } catch {
             setupStateText = "会話で失敗: \(describe(error))"
         }
@@ -302,5 +380,128 @@ final class GadgetRuntime: ObservableObject {
         linkClient?.disconnect()
         linkClient = nil
         Task { await ensureConnected() }
+    }
+
+    // MARK: - デバイスコマンド (Muse からの能動表示)
+
+    /// link.invoke の実行。display.text / display.draw_url /
+    /// display.show_animation に対応する (ESP32 SDK と同じ語彙)。
+    private func handleDeviceCommand(_ command: String, params: [String: Any])
+        async -> (ok: Bool, payload: [String: Any]?, error: String?) {
+        switch command {
+        case "display.text":
+            guard let text = params["text"] as? String, !text.isEmpty else {
+                return (false, nil, "text is required")
+            }
+            pushedText = text
+            pushedImage = nil
+            schedulePushedClear(durationMs: params["duration_ms"] as? Int)
+            GadgetLog.shared.add("display: text を表示 (\(text.count) 文字)")
+            return (true, ["shown": true], nil)
+        case "display.draw_url":
+            guard let urlString = params["url"] as? String,
+                  let url = URL(string: urlString), url.scheme == "https" else {
+                return (false, nil, "https url is required")
+            }
+            do {
+                let (data, _) = try await URLSession.shared.data(from: url)
+                guard let image = UIImage(data: data) else {
+                    return (false, nil, "could not decode image")
+                }
+                pushedImage = image
+                pushedText = nil
+                schedulePushedClear(durationMs: params["duration_ms"] as? Int)
+                GadgetLog.shared.add("display: 画像を表示 (\(data.count) bytes)")
+                return (true, ["shown": true,
+                               "width": Int(image.size.width),
+                               "height": Int(image.size.height)], nil)
+            } catch {
+                return (false, nil, "download failed")
+            }
+        case "display.show_animation":
+            clearPushed()
+            return (true, ["shown": false], nil)
+        default:
+            return (false, nil, "unsupported command")
+        }
+    }
+
+    /// 送られてきた表示物を消してアバター画面に戻す (タップ・会話開始でも呼ぶ)。
+    func clearPushed() {
+        pushedClearTask?.cancel()
+        pushedClearTask = nil
+        pushedText = nil
+        pushedImage = nil
+    }
+
+    private func schedulePushedClear(durationMs: Int?) {
+        pushedClearTask?.cancel()
+        pushedClearTask = nil
+        guard let durationMs, durationMs > 0 else { return }
+        pushedClearTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(durationMs) * 1_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run { self?.clearPushed() }
+        }
+    }
+
+    // MARK: - 死活監視と自動再接続
+
+    private var reconnectTask: Task<Void, Never>?
+
+    /// 接続が意図せず切れたら、少し待って繋ぎ直す (間隔を伸ばしながら)。
+    /// アプリが背面に回ればタイマーごと止まるので、前面復帰時に自然に再開する。
+    private func handleConnectionLost(_ client: LinkClient) {
+        guard linkClient === client else { return }
+        linkClient = nil
+        guard isProvisioned else { return }
+        setupStateText = String(localized: "接続が 切れました。再接続します…")
+        guard reconnectTask == nil else { return }
+        reconnectTask = Task { [weak self] in
+            var delay: UInt64 = 5
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
+                guard let self, !Task.isCancelled else { break }
+                if await self.ensureConnected() != nil { break }
+                delay = min(delay * 2, 60)
+            }
+            await MainActor.run { self?.reconnectTask = nil }
+        }
+    }
+}
+
+/// 声のおへんじ (MP3) の再生係。マナーモードでも鳴る .playback を使う
+/// (ガジェットとして声で答えるのが本分なので)。
+final class VoiceReplyPlayer: NSObject, AVAudioPlayerDelegate {
+    var onFinish: (() -> Void)?
+    private var player: AVAudioPlayer?
+
+    @discardableResult
+    func play(_ data: Data) -> Bool {
+        stop()
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .spokenAudio)
+            try session.setActive(true)
+            let player = try AVAudioPlayer(data: data)
+            player.delegate = self
+            self.player = player
+            return player.play()
+        } catch {
+            GadgetLog.shared.add("voice: 再生を開始できませんでした")
+            return false
+        }
+    }
+
+    func stop() {
+        player?.stop()
+        player = nil
+    }
+
+    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        self.player = nil
+        try? AVAudioSession.sharedInstance().setActive(
+            false, options: .notifyOthersOnDeactivation)
+        onFinish?()
     }
 }

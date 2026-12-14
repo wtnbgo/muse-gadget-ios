@@ -55,6 +55,13 @@ final class LinkClient {
     /// device.guide の Markdown (4096 バイト以内)。設定すると commands_v2 に
     /// device.guide を載せ、invoke にも応答する。
     var guide: String?
+    /// デバイスコマンド (display.text 等) の実行係。GadgetRuntime が設定する。
+    /// 返り値は link.result の中身 (ok / payload / error)。
+    var onDeviceCommand: ((String, [String: Any]) async -> (ok: Bool, payload: [String: Any]?, error: String?))?
+    /// 接続が意図せず切れたときの通知 (死活監視・自動再接続用)。
+    var onConnectionLost: (() -> Void)?
+    private var intentionalClose = false
+    private var pingTask: Task<Void, Never>?
 
     // MARK: - VM discovery
 
@@ -93,6 +100,7 @@ final class LinkClient {
     // MARK: - Connect
 
     func connect(noiseHost: String, vm: VM) async throws {
+        intentionalClose = false
         let host = noiseHost.isEmpty ? "hatch.metaaivm.com" : noiseHost
         let vmID = vm.vmID.isEmpty ? vm.vmName : vm.vmID
         // vm_id のハイフンを %2D にエンコードするとサーバが VM を引けず
@@ -123,6 +131,7 @@ final class LinkClient {
         transport = NoiseTransport(send: send, receive: receive)
 
         startReceiveLoop()
+        startPingLoop()
         do {
             try await openControlStreamAndRegister()
         } catch {
@@ -131,10 +140,53 @@ final class LinkClient {
     }
 
     func disconnect() {
+        intentionalClose = true
+        pingTask?.cancel()
+        pingTask = nil
         receiveTask?.cancel()
         task?.cancel(with: .goingAway, reason: nil)
         task = nil
         transport = nil
+        failAllPending()
+    }
+
+    /// 接続が死んだときに、待ちっぱなしのリクエストを全部エラーで起こす。
+    private func failAllPending() {
+        lock.lock()
+        let all = pending
+        pending.removeAll()
+        lock.unlock()
+        for p in all.values {
+            p.continuation?.resume(throwing: LinkError.closed)
+            p.statusContinuation?.resume(throwing: LinkError.closed)
+        }
+    }
+
+    /// 公式クライアントと同じく 20 秒ごとに WS ping を送る。応答が無ければ
+    /// エラーになるので、接続を落として受信ループ側の再接続に回す。
+    private func startPingLoop() {
+        pingTask?.cancel()
+        pingTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 20_000_000_000)
+                guard let self, let task = self.task, !Task.isCancelled else { return }
+                do {
+                    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                        task.sendPing { error in
+                            if let error {
+                                continuation.resume(throwing: error)
+                            } else {
+                                continuation.resume()
+                            }
+                        }
+                    }
+                } catch {
+                    GadgetLog.shared.add("link: ping 失敗 — 接続を落とします")
+                    task.cancel(with: .abnormalClosure, reason: nil)
+                    return
+                }
+            }
+        }
     }
 
     private func receiveBinary() async throws -> Data {
@@ -156,6 +208,12 @@ final class LinkClient {
                 } catch {
                     break
                 }
+            }
+            if !self.intentionalClose {
+                GadgetLog.shared.add("link: 接続が切れました")
+                self.pingTask?.cancel()
+                self.failAllPending()
+                self.onConnectionLost?()
             }
         }
     }
@@ -275,6 +333,15 @@ final class LinkClient {
                         "ok": true,
                         "payload": ["format": "markdown", "guide": guide],
                     ])
+                } else if let handler = self.onDeviceCommand {
+                    let params = message["params"] as? [String: Any] ?? [:]
+                    let result = await handler(command, params)
+                    var reply: [String: Any] = [
+                        "method": "link.result", "id": invokeID, "ok": result.ok,
+                    ]
+                    if let payload = result.payload { reply["payload"] = payload }
+                    if let error = result.error { reply["error"] = error }
+                    try? await self.sendControlMessage(reply)
                 } else {
                     try? await self.sendControlMessage([
                         "method": "link.result", "id": invokeID,
@@ -286,14 +353,34 @@ final class LinkClient {
     }
 
     private var commandsV2: [String: Any] {
-        guard guide != nil else { return [:] }
-        return [
-            "device.guide": [
-                "description": "This device's usage guide (Markdown): what it is, its controls and limits.",
+        func param(_ type: String, _ description: String) -> [String: Any] {
+            ["type": type, "description": description]
+        }
+        var commands: [String: Any] = [
+            "display.text": [
+                "description": "Show a short text card on this iPhone gadget's home screen. Japanese text is fine. It stays until the owner taps it, a new conversation starts, display.show_animation is called, or duration_ms passes. Only works while the app is in the foreground and connected.",
+                "required": ["text": param("string", "Text to show (a few lines at most).")],
+                "optional": ["duration_ms": param("integer", "How long to keep it, in ms. Omit or 0 to keep until dismissed.")],
+            ],
+            "display.draw_url": [
+                "description": "Download an https image (JPEG/PNG) and show it on this iPhone gadget's home screen. Portrait images fit best. It stays until the owner taps it, display.show_animation is called, or duration_ms passes. Only works while the app is in the foreground and connected.",
+                "required": ["url": param("string", "https:// URL of the image.")],
+                "optional": ["duration_ms": param("integer", "How long to keep it, in ms. Omit or 0 to keep until dismissed.")],
+            ],
+            "display.show_animation": [
+                "description": "Clear any pushed text/image card and go back to the avatar home screen.",
                 "required": [String: Any](),
                 "optional": [String: Any](),
             ],
         ]
+        if guide != nil {
+            commands["device.guide"] = [
+                "description": "This device's usage guide (Markdown): what it is, its controls and limits.",
+                "required": [String: Any](),
+                "optional": [String: Any](),
+            ]
+        }
+        return commands
     }
 
     // MARK: - HTTP over Noise
@@ -416,63 +503,75 @@ final class LinkClient {
 
     // MARK: - Chat
 
-    /// テキストメッセージを送り、自分の Muse の回答テキストを待つ。
-    func sendChatAndWaitReply(text: String, sessionID: String, timeoutSeconds: Double = 120) async throws -> String {
-        let chatBody = try JSONSerialization.data(withJSONObject: [
-            "message": text,
-            "output_modality": "text",
+    /// /chat/stream のリクエストボディ。voiceReply のときは音声モダリティで
+    /// 返してもらい (fetchTTS で MP3 が取れる)、読み上げ向けに短い平文を頼む。
+    private func chatBody(message: String, sessionID: String, voiceReply: Bool,
+                          items: [[String: Any]]? = nil) throws -> Data {
+        var body: [String: Any] = [
+            "message": message,
+            "output_modality": voiceReply ? "voice" : "text",
             "device_id": nodeID,
             "session_id": sessionID,
-        ])
-        return try await postAndWaitReply(chatBody: chatBody, sessionID: sessionID, timeoutSeconds: timeoutSeconds)
+        ]
+        if voiceReply {
+            body["device"] = "mcu-wearable"
+        }
+        if let items { body["items"] = items }
+        return try JSONSerialization.data(withJSONObject: body)
     }
 
-    /// 音声お返事 (output_modality=voice) のイベント形を調べる probe。
-    /// イベント名と音声 item のキーをログに残すだけで、再生はまだしない。
-    func probeVoiceReply(sessionID: String) async {
-        guard let chatBody = try? JSONSerialization.data(withJSONObject: [
-            "message": "「こんにちは」とだけ短く返事してください。",
-            "output_modality": "voice",
-            "device_id": nodeID,
-            "session_id": sessionID,
-        ]) else { return }
-        _ = try? await postAndCollect(
-            chatBody: chatBody, sessionID: sessionID, timeoutSeconds: 90, probeEvents: true)
-        GadgetLog.shared.add("probe: voice reply の収集おわり")
+    /// テキストメッセージを送り、自分の Muse の回答を待つ。
+    /// 返り値は回答テキストと、そのメッセージ ID (音声取得用)。
+    func sendChatAndWaitReply(text: String, sessionID: String, voiceReply: Bool = false,
+                              timeoutSeconds: Double = 120) async throws -> (text: String, messageID: String?) {
+        let body = try chatBody(message: text, sessionID: sessionID, voiceReply: voiceReply)
+        return try await postAndWaitReply(chatBody: body, sessionID: sessionID, timeoutSeconds: timeoutSeconds)
+    }
+
+    /// 音声モダリティの返信を MP3 で取得する (公式 stream_tts と同経路)。
+    /// output_modality="voice" で送った返信にだけ使える。
+    func fetchTTS(messageID: String) async throws -> Data {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+        let encoded = messageID.addingPercentEncoding(withAllowedCharacters: allowed) ?? messageID
+        for prefix in ["/api/voice/tts-stream", "/voice/tts-stream"] {
+            let (status, data) = try await request(
+                verb: "GET", path: "\(prefix)?message_id=\(encoded)", body: Data(),
+                service: ServiceTypeValue.daemon,
+                headers: [HTTPHeaderField(key: "Accept", value: "audio/mpeg")])
+            if status == 404, prefix == "/api/voice/tts-stream" { continue }
+            guard (200..<300).contains(status), !data.isEmpty else {
+                throw LinkError.http(status)
+            }
+            return data
+        }
+        throw LinkError.http(404)
     }
 
     /// JPEG 画像を送り、回答テキストを待つ (公式 send_image と同形式、2MiB まで)。
-    func sendImageAndWaitReply(jpegData: Data, question: String, sessionID: String, timeoutSeconds: Double = 120) async throws -> String {
+    func sendImageAndWaitReply(jpegData: Data, question: String, sessionID: String,
+                               voiceReply: Bool = false,
+                               timeoutSeconds: Double = 120) async throws -> (text: String, messageID: String?) {
         guard !jpegData.isEmpty, jpegData.count <= 2 * 1024 * 1024 else { throw LinkError.closed }
         let image: [String: Any] = [
             "type": "file", "mime_type": "image/jpeg", "filename": "photo.jpg",
             "data_base64": jpegData.base64EncodedString(),
         ]
-        let chatBody = try JSONSerialization.data(withJSONObject: [
-            "message": question,
-            "output_modality": "text",
-            "device_id": nodeID,
-            "session_id": sessionID,
-            "items": [image],
-        ])
-        return try await postAndWaitReply(chatBody: chatBody, sessionID: sessionID, timeoutSeconds: timeoutSeconds)
+        let body = try chatBody(message: question, sessionID: sessionID,
+                                voiceReply: voiceReply, items: [image])
+        return try await postAndWaitReply(chatBody: body, sessionID: sessionID, timeoutSeconds: timeoutSeconds)
     }
 
     /// WAV の音声ノートを送り、回答テキストを待つ (公式 send_voice と同形式)。
-    func sendVoiceAndWaitReply(wavData: Data, sessionID: String, timeoutSeconds: Double = 120) async throws -> String {
+    func sendVoiceAndWaitReply(wavData: Data, sessionID: String, voiceReply: Bool = false,
+                               timeoutSeconds: Double = 120) async throws -> (text: String, messageID: String?) {
         guard !wavData.isEmpty, wavData.count <= 2 * 1024 * 1024 else { throw LinkError.closed }
         let voice: [String: Any] = [
             "type": "file", "mime_type": "audio/wav", "filename": "voice_note.wav",
             "data_base64": wavData.base64EncodedString(),
         ]
-        let chatBody = try JSONSerialization.data(withJSONObject: [
-            "message": "",
-            "output_modality": "text",
-            "device_id": nodeID,
-            "session_id": sessionID,
-            "items": [voice],
-        ])
-        return try await postAndWaitReply(chatBody: chatBody, sessionID: sessionID, timeoutSeconds: timeoutSeconds)
+        let body = try chatBody(message: "", sessionID: sessionID,
+                                voiceReply: voiceReply, items: [voice])
+        return try await postAndWaitReply(chatBody: body, sessionID: sessionID, timeoutSeconds: timeoutSeconds)
     }
 
     /// アバター同期: 専用チャットで依頼し、返信に含まれる画像 (添付データ/URL、
@@ -597,10 +696,15 @@ final class LinkClient {
         return found.sorted { score($0) > score($1) }
     }
 
-    private func postAndWaitReply(chatBody: Data, sessionID: String, timeoutSeconds: Double) async throws -> String {
+    private func postAndWaitReply(chatBody: Data, sessionID: String,
+                                  timeoutSeconds: Double) async throws -> (text: String, messageID: String?) {
         let collector = try await postAndCollect(chatBody: chatBody, sessionID: sessionID, timeoutSeconds: timeoutSeconds)
-        if let reply = collector.finishedReply { return reply }
-        if let partial = collector.bestText { return partial }
+        if let reply = collector.finishedReply {
+            return (reply, collector.finishedMessageID)
+        }
+        if let partial = collector.bestText {
+            return (partial, collector.finishedMessageID)
+        }
         throw LinkError.timeout
     }
 
@@ -668,6 +772,8 @@ private final class ReplyCollector {
     private var streamedByMessage: [String: String] = [:]
     private var order: [String] = []
     private(set) var finishedReply: String?
+    /// 確定した返信のメッセージ ID (音声モダリティの MP3 取得用)。
+    private(set) var finishedMessageID: String?
     private(set) var bestText: String?
     /// イベント内に見つけた画像添付 (base64) と画像 URL (アバター同期用)。
     private(set) var imageDataBase64: String?
@@ -750,8 +856,10 @@ private final class ReplyCollector {
             if let text, !text.isEmpty {
                 finishedReply = text
                 bestText = text
+                if messageID != "default" { finishedMessageID = messageID }
             } else if name == "delta.message_done", let streamed = streamedByMessage[messageID] {
                 finishedReply = streamed
+                if messageID != "default" { finishedMessageID = messageID }
             }
         default:
             break
