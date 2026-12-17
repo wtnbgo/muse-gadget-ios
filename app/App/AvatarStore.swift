@@ -68,5 +68,40 @@ enum AvatarStore {
         }
         UserDefaults.standard.removeObject(forKey: lastSyncKey)
         UserDefaults.standard.removeObject(forKey: lastStillURLKey)
+        UserDefaults.standard.removeObject(forKey: identityRecordKey)
+    }
+
+    // MARK: - identity 方式の同期記録 (updated_ms とファイル別 URL/ETag)
+
+    /// identity 経由で取得した1ファイルの記録。URL は identity が渡した
+    /// パス (静止画は size/format 指定込みの実際に取得した形)。
+    struct IdentityFileRecord: Codable {
+        var url: String
+        var etag: String?
+    }
+
+    /// identity 同期のキャッシュ記録。updatedMs が identity の値と一致し、
+    /// ファイルが揃っていれば再ダウンロードを省略できる。
+    struct IdentityRecord: Codable {
+        var updatedMs: Int64?
+        var still: IdentityFileRecord?
+        var variants: [String: IdentityFileRecord] = [:]
+    }
+
+    private static let identityRecordKey = "avatarIdentityRecord"
+
+    /// 記録が無い (旧バージョンからの移行直後など) 場合は nil。
+    static var identityRecord: IdentityRecord? {
+        get {
+            guard let data = UserDefaults.standard.data(forKey: identityRecordKey) else { return nil }
+            return try? JSONDecoder().decode(IdentityRecord.self, from: data)
+        }
+        set {
+            if let newValue, let data = try? JSONEncoder().encode(newValue) {
+                UserDefaults.standard.set(data, forKey: identityRecordKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: identityRecordKey)
+            }
+        }
     }
 }

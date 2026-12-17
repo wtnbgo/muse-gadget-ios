@@ -163,10 +163,12 @@ final class GadgetRuntime: ObservableObject {
             linkClient = client
             GadgetLog.shared.add("link: 登録完了 (オンライン)")
             setupStateText = String(localized: "Muse に つながっています")
-            // アバターが未同期/古ければ、裏で会話経由の同期をかける。
-            // 起動につき1回だけ (再接続のたびに発火させない — 2026-12-10 の
-            // リクエスト連打ループの教訓)。
-            if AvatarStore.needsSync, !didKickAvatarSync {
+            // 接続できたら裏でアバター同期を確認する。identity 方式は
+            // updated_ms が不変なら小さな GET 1回で済むので、未同期でなくても
+            // 確認する。起動につき1回だけ (再接続のたびに発火させない —
+            // 2026-12-10 のリクエスト連打ループの教訓)。identity が使えず
+            // 会話経由に落ちる場合は、未同期/24時間超のときだけ依頼する。
+            if !didKickAvatarSync {
                 didKickAvatarSync = true
                 Task { await self.syncAvatar() }
             }
@@ -315,32 +317,148 @@ final class GadgetRuntime: ObservableObject {
         return (reply.text, reply.messageID, client)
     }
 
-    /// 会話経由でアバターを同期する (依頼→返信の画像添付/URL→保存)。
+    /// アバターを同期する。identity 方式 (GET /api/gadget/identity) を
+    /// 第一候補とし、失敗したら従来の会話経由にフォールバックする。
     /// 実行中は重ねて走らせない。失敗しても自動リトライはしない
     /// (2026-12-10、失敗→再接続→自動同期が連鎖してリクエストを
     /// 連打するループになった反省。リトライは手動ボタンから)。
+    /// force は設定画面の手動ボタン用で、updated_ms が不変でも確認する
+    /// (304 による省略は許す)。
     private var avatarSyncInFlight = false
     private var didKickAvatarSync = false
 
-    func syncAvatar() async {
+    func syncAvatar(force: Bool = false) async {
         if avatarSyncInFlight { return }
         avatarSyncInFlight = true
         defer { avatarSyncInFlight = false }
         avatarSyncText = "アバターを 同期中…"
         do {
-            try await syncAvatarOnce()
+            guard let client = await ensureConnected() else {
+                throw NSError(domain: "GadgetRuntime", code: 2, userInfo: [
+                    NSLocalizedDescriptionKey: "ペアリング情報が まだ ありません",
+                ])
+            }
+            do {
+                if try await syncAvatarViaIdentity(client: client, force: force) {
+                    return
+                }
+                // identity に画像がまだ無く、手元にも無い場合だけ会話経由を試す
+                GadgetLog.shared.add("avatar: identity に画像が無いため会話経由で試します")
+            } catch {
+                var hint = ""
+                if let linkError = error as? LinkClient.LinkError, case .http(403) = linkError {
+                    hint = " (gadget.identity.read スコープが無い可能性)"
+                }
+                GadgetLog.shared.add(
+                    "avatar: identity 同期に失敗 \(describe(error))\(hint) — 会話経由にフォールバックします")
+                // 接続直後の自動確認で毎回チャット依頼を連打しないよう、
+                // 会話経由は手動実行か未同期/24時間超のときだけにする。
+                guard force || AvatarStore.needsSync else {
+                    avatarSyncText = AvatarStore.data() != nil ? "アバターは 同期ずみ" : ""
+                    return
+                }
+            }
+            try await syncAvatarViaChat(client: client)
         } catch {
             avatarSyncText = "アバター同期で失敗: \(describe(error))"
             GadgetLog.shared.add("avatar: 失敗 \(describe(error))")
         }
     }
 
-    private func syncAvatarOnce() async throws {
-        guard let client = await ensureConnected() else {
-            throw NSError(domain: "GadgetRuntime", code: 2, userInfo: [
-                NSLocalizedDescriptionKey: "ペアリング情報が まだ ありません",
-            ])
+    /// identity 方式の同期。完了 (変更なし含む) なら true、identity に
+    /// 画像がまだ無く手元にも無い場合は false (呼び出し側が会話経由へ)。
+    private func syncAvatarViaIdentity(client: LinkClient, force: Bool) async throws -> Bool {
+        let identity: LinkClient.AvatarIdentity
+        switch try await client.fetchAvatarIdentity() {
+        case .pending:
+            if AvatarStore.data() != nil {
+                avatarSyncText = "アバターは 同期ずみ"
+                return true
+            }
+            return false
+        case .ready(let value):
+            identity = value
         }
+
+        let record = AvatarStore.identityRecord
+        let stillPath = LinkClient.stillFetchPath(for: identity)
+        let wantedVariants = AvatarStore.usedVariants.filter { identity.variantPaths[$0] != nil }
+        let missingVariants = AvatarStore.usedVariants.filter { identity.variantPaths[$0] == nil }
+        for variant in missingVariants {
+            GadgetLog.shared.add("avatar: 動画 (\(variant)) は identity にありません (スキップ)")
+        }
+        let revisionUnchanged = identity.updatedMs != nil
+            && identity.updatedMs == record?.updatedMs
+        let filesPresent = AvatarStore.data() != nil
+            && wantedVariants.allSatisfy { AvatarStore.videoExists(variant: $0) }
+        if revisionUnchanged, filesPresent, !force {
+            GadgetLog.shared.add("avatar: identity 変更なし (updated_ms=\(identity.updatedMs!))、取得を省略")
+            avatarSyncText = "アバターは 同期ずみ"
+            return true
+        }
+
+        var newRecord = AvatarStore.IdentityRecord(
+            updatedMs: identity.updatedMs, still: record?.still,
+            variants: record?.variants ?? [:])
+        let avatarChanged = !revisionUnchanged
+
+        // 静止画。記録済み URL が同じ場合だけ ETag で条件付き取得する。
+        let stillETag = record?.still?.url == stillPath ? record?.still?.etag : nil
+        switch try await client.fetchIdentityFile(
+            path: stillPath, etag: stillETag, maxBytes: 4 * 1024 * 1024) {
+        case .notModified:
+            GadgetLog.shared.add("avatar: 静止画は変更なし (304)")
+            newRecord.still = .init(url: stillPath, etag: stillETag)
+        case .data(let data, let etag):
+            guard LinkClient.looksLikeImage(data) else {
+                throw LinkClient.LinkError.detail("identity の静止画が画像形式ではありませんでした")
+            }
+            AvatarStore.save(data)
+            AvatarStore.lastStillURL = stillPath
+            newRecord.still = .init(url: stillPath, etag: etag)
+            avatarRevision += 1
+            GadgetLog.shared.add("avatar: 静止画を identity から取得 (\(data.count) bytes)")
+        }
+
+        // 動画バリアント。1つの失敗で全体は止めない。
+        for variant in wantedVariants {
+            let path = identity.variantPaths[variant]!
+            let exists = AvatarStore.videoExists(variant: variant)
+            if !avatarChanged, exists, !force {
+                GadgetLog.shared.add("avatar: 動画 (\(variant)) は取得済み (スキップ)")
+                continue
+            }
+            let etag = record?.variants[variant]?.url == path
+                ? record?.variants[variant]?.etag : nil
+            do {
+                switch try await client.fetchIdentityFile(
+                    path: path, etag: etag, maxBytes: 16 * 1024 * 1024) {
+                case .notModified:
+                    GadgetLog.shared.add("avatar: 動画 (\(variant)) は変更なし (304)")
+                    newRecord.variants[variant] = .init(url: path, etag: etag)
+                case .data(let data, let newETag):
+                    guard LinkClient.looksLikeVideo(data) else {
+                        GadgetLog.shared.add("avatar: 動画 (\(variant)) が動画形式ではありませんでした")
+                        continue
+                    }
+                    AvatarStore.saveVideo(data, variant: variant)
+                    newRecord.variants[variant] = .init(url: path, etag: newETag)
+                    avatarRevision += 1
+                    GadgetLog.shared.add("avatar: 動画 (\(variant)) を identity から取得 (\(data.count) bytes)")
+                }
+            } catch {
+                GadgetLog.shared.add("avatar: 動画 (\(variant)) の取得は失敗 \(describe(error)) (他で表示します)")
+            }
+        }
+
+        AvatarStore.identityRecord = newRecord
+        avatarSyncText = "アバターは 同期ずみ"
+        GadgetLog.shared.add("avatar: identity 同期 ok")
+        return true
+    }
+
+    /// 会話経由の同期 (フォールバック)。
+    private func syncAvatarViaChat(client: LinkClient) async throws {
         let (data, sourceURL) = try await client.syncAvatar(sessionID: gadgetSessionID)
         let avatarChanged = sourceURL != nil && sourceURL != AvatarStore.lastStillURL
         AvatarStore.save(data)

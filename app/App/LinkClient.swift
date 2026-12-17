@@ -16,6 +16,7 @@ final class LinkClient {
         case badResponse
         case timeout
         case closed
+        case detail(String)
         case stage(String, Error)
 
         var description: String {
@@ -24,6 +25,7 @@ final class LinkClient {
             case .badResponse: return "応答の形式が想定と違いました"
             case .timeout: return "タイムアウト"
             case .closed: return "接続が閉じました"
+            case .detail(let message): return message
             case .stage(let name, let underlying):
                 return "\(name): \((underlying as? LinkError)?.description ?? underlying.localizedDescription)"
             }
@@ -41,8 +43,9 @@ final class LinkClient {
 
     private struct PendingRequest {
         var status: Int = 0
+        var headers: [HTTPHeaderField] = []
         var body = Data()
-        var continuation: CheckedContinuation<(Int, Data), Error>?
+        var continuation: CheckedContinuation<(Int, [HTTPHeaderField], Data), Error>?
         var statusContinuation: CheckedContinuation<Int, Error>?
         var onChunk: ((Data) -> Void)?
     }
@@ -402,6 +405,17 @@ final class LinkClient {
 
     /// 完結型リクエスト。応答は (status, body)。
     private func request(verb: String, path: String, body: Data, service: Int, headers: [HTTPHeaderField]) async throws -> (Int, Data) {
+        let (status, _, data) = try await requestWithHeaders(
+            verb: verb, path: path, body: body, service: service, headers: headers)
+        return (status, data)
+    }
+
+    /// 完結型リクエスト (応答ヘッダ付き)。timeoutSeconds を指定すると、
+    /// その時間内に応答が完結しなければ待ちを打ち切って timeout を投げる
+    /// (遅れて届いた応答は pending が消えているので捨てられる)。
+    private func requestWithHeaders(verb: String, path: String, body: Data, service: Int,
+                                    headers: [HTTPHeaderField],
+                                    timeoutSeconds: Double? = nil) async throws -> (Int, [HTTPHeaderField], Data) {
         guard let transport else { throw LinkError.closed }
         let (streamID, frames) = try transport.encryptHTTPRequest(
             verb: verb, path: path, body: body, service: service, headers: headers)
@@ -415,6 +429,15 @@ final class LinkClient {
                     let p = self.pending.removeValue(forKey: streamID)
                     self.lock.unlock()
                     p?.continuation?.resume(throwing: error)
+                }
+            }
+            if let timeoutSeconds {
+                Task {
+                    try? await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
+                    self.lock.lock()
+                    let p = self.pending.removeValue(forKey: streamID)
+                    self.lock.unlock()
+                    p?.continuation?.resume(throwing: LinkError.timeout)
                 }
             }
         }
@@ -454,12 +477,13 @@ final class LinkClient {
         do { frame = try transport.decryptFrame(data) } catch { return }
         guard let frame else { return }
         switch frame.kind {
-        case .response(let status, _, let body, let endBody):
+        case .response(let status, let headers, let body, let endBody):
             lock.lock()
             var p = pending[frame.streamID]
             var statusContinuation: CheckedContinuation<Int, Error>?
             if p != nil {
                 p!.status = status
+                p!.headers = headers
                 p!.body.append(body)
                 statusContinuation = p!.statusContinuation
                 p!.statusContinuation = nil
@@ -502,7 +526,7 @@ final class LinkClient {
         let p = pending.removeValue(forKey: streamID)
         lock.unlock()
         if let continuation = p?.continuation {
-            continuation.resume(returning: (p?.status ?? 0, p?.body ?? Data()))
+            continuation.resume(returning: (p?.status ?? 0, p?.headers ?? [], p?.body ?? Data()))
         }
         if let statusContinuation = p?.statusContinuation {
             statusContinuation.resume(returning: p?.status ?? 0)
@@ -582,9 +606,198 @@ final class LinkClient {
         return try await postAndWaitReply(chatBody: body, sessionID: sessionID, timeoutSeconds: timeoutSeconds)
     }
 
-    /// アバター同期: 専用チャットで依頼し、返信に含まれる画像 (添付データ/URL、
-    /// または本文中の画像 URL) を取得する。依頼文自体に手順を書いてあるので、
-    /// 相手の Muse が読めば実行できる。
+    // MARK: - アバター identity (GET /api/gadget/identity)
+
+    /// identity が示す現在のアバター。パスは Gadget サービスでそのまま
+    /// GET できる形 (/api/gadget/identity/avatar?...)。
+    struct AvatarIdentity {
+        /// identity か任意のアバターファイルが変わると変化するリビジョン。
+        var updatedMs: Int64?
+        /// 静止画パス (light 優先、無ければ dark)。
+        var stillPath: String
+        /// 静止画コピーの候補サイズ/形式 (still_renditions)。
+        var stillRenditionSizes: [Int] = []
+        var stillRenditionFormats: [String] = []
+        /// 動画バリアント名 → パス (light 優先)。
+        var variantPaths: [String: String] = [:]
+    }
+
+    enum AvatarIdentityOutcome {
+        case ready(AvatarIdentity)
+        /// avatar / image が無い (生成中の可能性)。失敗ではない。
+        case pending(updatedMs: Int64?)
+    }
+
+    enum IdentityFileOutcome {
+        case data(Data, etag: String?)
+        /// If-None-Match に対する 304。手元のファイルが最新。
+        case notModified
+    }
+
+    private static let identityFilePrefix = "/api/gadget/identity/avatar?"
+
+    /// GET /api/gadget/identity (Gadget サービス)。公式 ESP32 の
+    /// アバター同期と同じ正式経路で、gadget.identity.read スコープが要る。
+    /// スコープが無い資格情報では 403 が返る想定 (呼び出し側で
+    /// 会話経由同期にフォールバックする)。
+    func fetchAvatarIdentity() async throws -> AvatarIdentityOutcome {
+        let (status, _, data) = try await requestWithHeaders(
+            verb: "GET", path: "/api/gadget/identity", body: Data(),
+            service: ServiceTypeValue.gadget,
+            headers: [
+                HTTPHeaderField(key: "x-request-id", value: UUID().uuidString),
+                HTTPHeaderField(key: "x-app-id", value: "musegadget"),
+                HTTPHeaderField(key: "Accept", value: "application/json"),
+            ],
+            timeoutSeconds: 30)
+        guard (200..<300).contains(status) else { throw LinkError.http(status) }
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              (root["ok"] as? Bool) == true,
+              let result = root["result"] as? [String: Any]
+        else { throw LinkError.badResponse }
+        let updatedMs = (result["updated_ms"] as? NSNumber)?.int64Value
+        guard let avatar = result["avatar"] as? [String: Any],
+              let image = avatar["image"] as? [String: Any],
+              let stillPath = Self.identityPath(from: image)
+        else {
+            GadgetLog.shared.add("avatar: identity に画像がまだありません (生成中?)")
+            return .pending(updatedMs: updatedMs)
+        }
+        var identity = AvatarIdentity(updatedMs: updatedMs, stillPath: stillPath)
+        if let renditions = avatar["still_renditions"] as? [String: Any] {
+            identity.stillRenditionSizes = (renditions["sizes"] as? [Any] ?? [])
+                .compactMap { ($0 as? NSNumber)?.intValue }
+            identity.stillRenditionFormats = (renditions["formats"] as? [Any] ?? [])
+                .compactMap { $0 as? String }
+        }
+        if let variants = avatar["video_variants"] as? [String: Any] {
+            for (name, value) in variants {
+                if let entry = value as? [String: Any],
+                   let path = Self.identityPath(from: entry) {
+                    identity.variantPaths[name] = path
+                }
+            }
+        }
+        GadgetLog.shared.add(
+            "avatar: identity ok (updated_ms=\(updatedMs.map { String($0) } ?? "なし"), 動画 \(identity.variantPaths.count)種)")
+        return .ready(identity)
+    }
+
+    /// light 優先で identity ファイルパスを取り出す。想定外のパスは弾く。
+    private static func identityPath(from entry: [String: Any]) -> String? {
+        for key in ["light", "dark"] {
+            if let path = entry[key] as? String, path.hasPrefix(identityFilePrefix) {
+                return path
+            }
+        }
+        return nil
+    }
+
+    /// 静止画の実際に取得するパス。still_renditions に webp があれば
+    /// 縮小コピーを要求する (512px 以上で最小の候補、無ければ最大の候補。
+    /// SE2 の画面 750x1334 に対して 512 で十分)。
+    static func stillFetchPath(for identity: AvatarIdentity) -> String {
+        let sizes = identity.stillRenditionSizes.filter { $0 > 0 }.sorted()
+        guard identity.stillRenditionFormats.contains("webp"), !sizes.isEmpty else {
+            return identity.stillPath
+        }
+        let size = sizes.first(where: { $0 >= 512 }) ?? sizes.last!
+        return identity.stillPath + "&size=\(size)&format=webp"
+    }
+
+    /// identity のアバターファイルを Range リクエストで取得する。
+    /// チャンク 256 KiB: Noise フレーム再組み立て (NoiseTransport) と
+    /// PendingRequest の蓄積は大きな応答にも耐える (TTS の MP3 を丸ごと
+    /// 受けている実績あり)。サーバ側のバッファ応答目安 1 MiB に対しても
+    /// 十分小さい。ESP32 の 4 KiB はボードの RAM 都合。
+    /// etag を渡すと先頭ピースに If-None-Match を付け、304 なら
+    /// .notModified を返す。生成中コピーの 202 は Retry-After を待って
+    /// 最大3回まで再試行する。
+    func fetchIdentityFile(path: String, etag: String?, maxBytes: Int) async throws -> IdentityFileOutcome {
+        guard path.hasPrefix(Self.identityFilePrefix) else { throw LinkError.badResponse }
+        let chunkSize = 256 * 1024
+        let deadline = Date().addingTimeInterval(120)
+        var collected = Data()
+        var firstETag: String?
+        var generatingRetries = 0  // 202 (生成中) の再試行回数
+
+        while true {
+            var headers = [
+                HTTPHeaderField(key: "x-request-id", value: UUID().uuidString),
+                HTTPHeaderField(key: "x-app-id", value: "musegadget"),
+                HTTPHeaderField(key: "Range",
+                                value: "bytes=\(collected.count)-\(collected.count + chunkSize - 1)"),
+            ]
+            if collected.isEmpty, let etag {
+                headers.append(HTTPHeaderField(key: "If-None-Match", value: etag))
+            }
+            let (status, responseHeaders, body) = try await requestWithHeaders(
+                verb: "GET", path: path, body: Data(),
+                service: ServiceTypeValue.gadget, headers: headers,
+                timeoutSeconds: 30)
+            func header(_ name: String) -> String? {
+                responseHeaders.first { $0.key.lowercased() == name }?.value
+            }
+            let pieceETag = header("etag")
+
+            if collected.isEmpty {
+                switch status {
+                case 304 where etag != nil:
+                    return .notModified
+                case 202:
+                    // 縮小コピーの生成中。Retry-After (2〜60秒にクランプ) を
+                    // 待って先頭から再試行する。
+                    guard generatingRetries < 3, Date() < deadline else {
+                        throw LinkError.detail("アバター画像の生成待ちが長すぎます (202)")
+                    }
+                    generatingRetries += 1
+                    let retryAfter = Int(header("retry-after") ?? "") ?? 5
+                    let wait = min(max(retryAfter, 2), 60)
+                    GadgetLog.shared.add("avatar: 画像生成中 (202)、\(wait)秒待って再試行します")
+                    try await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000_000)
+                    continue
+                case 200, 206:
+                    break
+                case 416:
+                    throw LinkError.detail("アバターファイルが空でした (416)")
+                default:
+                    throw LinkError.http(status)
+                }
+                firstETag = pieceETag
+                if status == 200 {
+                    // Range を無視して全体が返った。そのまま採用する。
+                    guard body.count <= maxBytes else {
+                        throw LinkError.detail("アバターファイルが大きすぎます (\(body.count) bytes)")
+                    }
+                    return .data(body, etag: firstETag)
+                }
+            } else {
+                if status == 416 {
+                    break  // 最終 Range がちょうど満杯だった場合の EOF
+                }
+                guard status == 206 else { throw LinkError.http(status) }
+                if let firstETag, let pieceETag, pieceETag != firstETag {
+                    throw LinkError.detail("取得中にアバターが差し替わりました (ETag 不一致)")
+                }
+            }
+
+            collected.append(body)
+            guard collected.count <= maxBytes else {
+                throw LinkError.detail("アバターファイルが大きすぎます (\(collected.count) bytes 超)")
+            }
+            if body.count < chunkSize {
+                break  // 要求より短いピース = EOF
+            }
+            guard Date() < deadline else { throw LinkError.timeout }
+        }
+        guard !collected.isEmpty else { throw LinkError.badResponse }
+        return .data(collected, etag: firstETag)
+    }
+
+    /// アバター同期 (会話経由・フォールバック): 専用チャットで依頼し、
+    /// 返信に含まれる画像 (添付データ/URL、または本文中の画像 URL) を
+    /// 取得する。依頼文自体に手順を書いてあるので、相手の Muse が
+    /// 読めば実行できる。
     func syncAvatar(sessionID: String, timeoutSeconds: Double = 180) async throws -> (Data, String?) {
         let text = "（アバター同期リクエスト）この端末に表示するあなたのアバターを同期します。あなたの現在のプロフィール画像（アバター）の画像ファイルのURLを、https:// で始まる文字列として返信の本文の中にそのまま1つ含めてください。添付ファイルやリンク記法ではなく、本文にURLを直接書いてください。文章は短くて構いません。"
         let chatBody = try JSONSerialization.data(withJSONObject: [

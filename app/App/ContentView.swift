@@ -588,7 +588,7 @@ struct SettingsView: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(busyLabel != nil)
                 Button("アバターを 同期する") {
-                    runBusy("アバター同期") { await runtime.syncAvatar() }
+                    runBusy("アバター同期") { await runtime.syncAvatar(force: true) }
                 }
                 .buttonStyle(.bordered)
                 .disabled(busyLabel != nil)
