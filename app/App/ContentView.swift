@@ -2,7 +2,8 @@ import AVKit
 import SwiftUI
 
 /// ホーム画面。中央に Muse のアバター (お仕事中の動画)、下に大きな「はなす」ボタンと
-/// 最新の回答カードだけ。「はなす」はタップで録音開始、もう一度タップで送信する。
+/// 最新の回答カードだけ。「はなす」は押しっぱなしで録音し、離すと送信する
+/// (押しっぱなしのまま指をずらすと、離したとき破棄になる)。
 struct ContentView: View {
     enum FaceState: String {
         case idle = "まってるよ"
@@ -17,6 +18,16 @@ struct ContentView: View {
     @State private var showGuide = false
     @State private var didAutoShowGuide = false
     @State private var showCamera = false
+    /// 「はなす」を押している最中か (押しっぱなし録音の指の状態)。
+    @State private var talkPressed = false
+    /// 押したまま指をずらして「離すと破棄」が有効になっているか。
+    @State private var talkCancelArmed = false
+    /// 今の押下で録音を始めたか。写真/呼びかけの録音中に押されても
+    /// その録音を止めないための区別。
+    @State private var talkOwnsRecording = false
+    @State private var talkPressStartedAt: Date?
+    /// 録音開始処理 (許可確認含む) の多重実行ガード。
+    @State private var recordingStartInFlight = false
     /// 撮影済みで、音声質問の録音を待っている写真。
     @State private var pendingImage: Data?
     @StateObject private var runtime = GadgetRuntime()
@@ -80,7 +91,7 @@ struct ContentView: View {
                 // 長い回答はカードの中でスクロールできるようにする。
                 ScrollView {
                     Text(latestReply.isEmpty
-                         ? String(localized: "まだ おへんじは ないよ。\n「はなす」を おして はなしかけてね。")
+                         ? String(localized: "まだ おへんじは ないよ。\n「はなす」を おしつづけて はなしかけてね。")
                          : latestReply)
                         .font(.system(size: 20, weight: .medium, design: .rounded))
                         .foregroundStyle(Color(red: 0.25, green: 0.22, blue: 0.20))
@@ -123,24 +134,9 @@ struct ContentView: View {
                         .disabled(state == .thinking)
                     }
 
-                    // はなす: タップで録音開始、もう一度タップで止めて送信
-                    Button {
-                        Task { await talkButtonTapped() }
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: state == .listening ? "stop.fill" : "mic.fill")
-                            Text(LocalizedStringKey(state == .listening ? "とめる" : "はなす"))
-                        }
-                        .font(.system(size: 24, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
-                        .frame(width: 190, height: 68)
-                        .background(Capsule().fill(
-                            state == .listening
-                                ? Color(red: 0.90, green: 0.30, blue: 0.35)
-                                : Color(red: 0.98, green: 0.55, blue: 0.60)))
-                        .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
-                    }
-                    .disabled(state == .thinking)
+                    // はなす: 押しっぱなしで録音、離すと送信。
+                    // 押したまま指をずらすと「離すと破棄」になる。
+                    talkButton
                 }
                 .padding(.bottom, 24)
             }
@@ -161,8 +157,13 @@ struct ContentView: View {
         }
         .onAppear {
             recorder.onAutoStop = {
+                // 自動モードの話し終わり、または55秒上限 (押しっぱなしでも来る)
                 Task { @MainActor in
-                    if state == .listening { await finishRecording() }
+                    if state == .listening {
+                        talkOwnsRecording = false
+                        talkCancelArmed = false
+                        await finishRecording()
+                    }
                 }
             }
             recorder.onAutoCancel = {
@@ -210,19 +211,90 @@ struct ContentView: View {
         }
     }
 
-    private func talkButtonTapped() async {
-        switch state {
-        case .idle, .speaking:
-            await startRecording()
-        case .listening:
-            await finishRecording()
-        case .thinking:
-            break
+    /// 押しっぱなしの「はなす」ボタン。Button ではなく DragGesture で
+    /// 触れた瞬間と離した瞬間を取る (minimumDistance 0)。
+    private var talkButton: some View {
+        let holding = talkPressed && talkOwnsRecording
+        return HStack(spacing: 10) {
+            Image(systemName: talkCancelArmed ? "trash.fill" : "mic.fill")
+            Text(LocalizedStringKey(
+                talkCancelArmed ? "はなすと やめる"
+                    : holding ? "はなすと そうしん" : "はなす"))
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
         }
+        .font(.system(size: 24, weight: .bold, design: .rounded))
+        .foregroundStyle(.white)
+        .frame(width: 190, height: 68)
+        .background(Capsule().fill(
+            talkCancelArmed
+                ? Color(red: 0.45, green: 0.40, blue: 0.40)
+                : state == .listening
+                    ? Color(red: 0.90, green: 0.30, blue: 0.35)
+                    : Color(red: 0.98, green: 0.55, blue: 0.60)))
+        .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
+        .scaleEffect(talkPressed ? 1.06 : 1.0)
+        .opacity(state == .thinking ? 0.5 : 1.0)
+        .animation(.easeOut(duration: 0.12), value: talkPressed)
+        .animation(.easeOut(duration: 0.12), value: talkCancelArmed)
+        .contentShape(Capsule())
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { value in
+                    if !talkPressed {
+                        talkPressed = true
+                        talkPressStartedAt = Date()
+                        talkCancelArmed = false
+                        talkOwnsRecording = false
+                        if state == .idle || state == .speaking {
+                            talkOwnsRecording = true
+                            Task { await startRecording(silenceAutoStop: false) }
+                        }
+                    }
+                    if talkOwnsRecording {
+                        // 指がボタンから大きく離れたら「離すと破棄」
+                        let d = hypot(value.translation.width, value.translation.height)
+                        talkCancelArmed = d > 90
+                    }
+                }
+                .onEnded { _ in
+                    let held = talkPressStartedAt.map { Date().timeIntervalSince($0) } ?? 0
+                    let cancel = talkCancelArmed
+                    let owns = talkOwnsRecording
+                    talkPressed = false
+                    talkCancelArmed = false
+                    talkOwnsRecording = false
+                    talkPressStartedAt = nil
+                    guard owns else { return }
+                    Task { await talkReleased(heldSeconds: held, cancelArmed: cancel) }
+                }
+        )
+        .accessibilityLabel(Text("はなす"))
+        .accessibilityHint(Text("おしつづけて はなして、はなすと そうしん されます"))
+    }
+
+    /// 「はなす」を離したとき。短い誤タップと無言は静かに破棄し、
+    /// それ以外は録音を止めて送信する。
+    private func talkReleased(heldSeconds: TimeInterval, cancelArmed: Bool) async {
+        // 許可確認などで録音開始がまだ終わっていない場合は、開始側が
+        // 「もう離れている」ことに気づいて片付ける (startRecording 参照)。
+        guard state == .listening else { return }
+        if cancelArmed || heldSeconds < 0.4 || !recorder.hasSpoken {
+            cancelRecording()
+            return
+        }
+        await finishRecording()
     }
 
     /// 録音開始 (ボタンとキーワード呼びかけの共通経路)。
-    private func startRecording() async {
+    /// silenceAutoStop は写真+音声質問と呼びかけ用。押しっぱなしでは
+    /// false にして、離すまで録音を続ける。
+    private func startRecording(silenceAutoStop: Bool = true) async {
+        // 連打や呼びかけと重なって二重に始めない
+        guard state != .listening, state != .thinking,
+              !recorder.isRecording, !recordingStartInFlight else { return }
+        recordingStartInFlight = true
+        defer { recordingStartInFlight = false }
         // 声のおへんじが再生中なら止める。送られてきた表示物も新しい
         // 会話の開始で消す (display.text の約束どおり)。
         runtime.stopSpeaking()
@@ -236,8 +308,13 @@ struct ContentView: View {
             return
         }
         do {
-            try recorder.start()
+            try recorder.start(silenceAutoStop: silenceAutoStop)
             state = .listening
+            if !silenceAutoStop, !talkPressed {
+                // 押しっぱなしなのに、録音が始まる前に指が離れていた
+                // (許可ダイアログ等)。録音しっぱなしにせず静かに破棄する。
+                cancelRecording()
+            }
         } catch {
             latestReply = "ろくおんを はじめられなかったよ。"
             updateWakeListening()

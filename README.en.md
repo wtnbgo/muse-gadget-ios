@@ -16,10 +16,10 @@ implementation as the specification. No SDK code is included.
 
 ## Features
 
-- **Talk**: Press the big button and speak; your voice reaches your Muse
-  and the reply is shown as text and read aloud (can be turned off in
-  settings). Recording stops and sends automatically when you finish
-  speaking
+- **Talk**: Press and hold the big button and speak; releasing it sends
+  your voice to your Muse, and the reply is shown as text and read
+  aloud (can be turned off in settings). Slide your finger away while
+  holding to cancel instead
 - **Show**: Take a photo and ask about it by voice; Muse answers about
   the picture (the question is transcribed on-device)
 - **Avatar sync**: Your Muse's current avatar (still image and videos)

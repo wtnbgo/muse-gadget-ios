@@ -120,23 +120,6 @@
         }
       }
     },
-    "まだ おへんじは ないよ。\n「はなす」を おして はなしかけてね。": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "まだ おへんじは ないよ。\n「はなす」を おして はなしかけてね。"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No reply yet.\nTap “Talk” and say something."
-          }
-        }
-      }
-    },
     "おへんじが もらえなかったよ。": {
       "extractionState": "manual",
       "localizations": {
@@ -664,23 +647,6 @@
         }
       }
     },
-    "つながると アバターが 自動で 同期されます。ホーム画面の 大きな「はなす」ボタンで 話しかけてください。カメラボタンでは 写真を 撮って 声で 質問できます。": {
-      "extractionState": "manual",
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "つながると アバターが 自動で 同期されます。ホーム画面の 大きな「はなす」ボタンで 話しかけてください。カメラボタンでは 写真を 撮って 声で 質問できます。"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Once connected, your avatar syncs automatically. Use the big “Talk” button on the home screen to talk, and the camera button to take a photo and ask about it by voice."
-          }
-        }
-      }
-    },
     "設定を ひらく": {
       "extractionState": "manual",
       "localizations": {
@@ -949,6 +915,91 @@
           "stringUnit": {
             "state": "translated",
             "value": "Connection lost. Reconnecting…"
+          }
+        }
+      }
+    },
+    "まだ おへんじは ないよ。\n「はなす」を おしつづけて はなしかけてね。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "まだ おへんじは ないよ。\n「はなす」を おしつづけて はなしかけてね。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No reply yet.\nPress and hold “Talk” and say something."
+          }
+        }
+      }
+    },
+    "つながると アバターが 自動で 同期されます。ホーム画面の 大きな「はなす」ボタンを おしつづけて 話し、はなすと 送信されます。カメラボタンでは 写真を 撮って 声で 質問できます。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "つながると アバターが 自動で 同期されます。ホーム画面の 大きな「はなす」ボタンを おしつづけて 話し、はなすと 送信されます。カメラボタンでは 写真を 撮って 声で 質問できます。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Once connected, your avatar syncs automatically. Press and hold the big “Talk” button on the home screen, speak, and release to send. The camera button takes a photo so you can ask about it by voice."
+          }
+        }
+      }
+    },
+    "はなすと そうしん": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "はなすと そうしん"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Release to send"
+          }
+        }
+      }
+    },
+    "はなすと やめる": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "はなすと やめる"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Release to cancel"
+          }
+        }
+      }
+    },
+    "おしつづけて はなして、はなすと そうしん されます": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "おしつづけて はなして、はなすと そうしん されます"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Press and hold to talk, release to send"
           }
         }
       }

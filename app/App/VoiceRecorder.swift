@@ -4,9 +4,15 @@ import Foundation
 /// マイクから WAV (16kHz / モノラル / 16bit) で録音する最小レコーダ。
 /// 公式 send_voice の上限は 2MiB なので、55 秒で自動停止する (16kHz×2B×55s ≒ 1.76MB)。
 /// 録音中はメータリングで入力レベルを levels に流し、波形表示に使う。
-/// 話し終わりも検知する: 声を検知した後、無音が約1.4秒続いたら自動で
-/// 止めて送信に回す (onAutoStop)。逆に、8秒たっても声が出なければ
-/// 送らずに破棄する (onAutoCancel。呼びかけの誤爆や無言のとき用)。
+///
+/// 止め方は2通りある:
+/// - 押しっぱなし (はなすボタン): 押している間だけ録音し、離したら止める。
+///   無音検知は使わない (長さはユーザーが決める)。55秒上限だけは
+///   onAutoStop で知らせる。
+/// - 自動 (写真+音声質問、キーワード呼びかけ): 話し終わりを検知する。
+///   声を検知した後、無音が約1.4秒続いたら自動で止めて送信に回す
+///   (onAutoStop)。逆に、8秒たっても声が出なければ送らずに破棄する
+///   (onAutoCancel。呼びかけの誤爆や無言のとき用)。
 final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     private var recorder: AVAudioRecorder?
     private var fileURL: URL?
@@ -19,7 +25,11 @@ final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     private static let silenceThreshold: CGFloat = 0.15
     private static let trailingSilenceSamples = 28   // ≒1.4秒
     private static let noSpeechLimitSamples = 160    // ≒8秒
-    private var hasSpoken = false
+    /// 声らしい入力を検知したか。押しっぱなしを離したとき、無言なら
+    /// 送らずに破棄する判定に使う。
+    private(set) var hasSpoken = false
+    /// 無音検知で自動停止するか (自動モード)。押しっぱなしでは false。
+    private var silenceAutoStop = true
     private var silentSamples = 0
     private var totalSamples = 0
     private var autoStopFired = false
@@ -38,7 +48,11 @@ final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
         }
     }
 
-    func start() throws {
+    /// 録音開始。silenceAutoStop が true なら話し終わり/無言を検知して
+    /// onAutoStop / onAutoCancel を呼ぶ。false (押しっぱなし) なら
+    /// 55秒上限の onAutoStop だけが来る。
+    func start(silenceAutoStop: Bool = true) throws {
+        self.silenceAutoStop = silenceAutoStop
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playAndRecord, mode: .default)
         try session.setActive(true)
@@ -89,7 +103,7 @@ final class VoiceRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
         } else {
             silentSamples = 0
         }
-        guard !autoStopFired else { return }
+        guard silenceAutoStop, !autoStopFired else { return }
         if hasSpoken, silentSamples >= Self.trailingSilenceSamples {
             autoStopFired = true
             meterTimer?.invalidate()
