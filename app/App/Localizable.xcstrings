@@ -358,6 +358,23 @@
         }
       }
     },
+    "ペアリングが 切れました。もう一度 ペアリングしてください": {
+      "extractionState": "manual",
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ペアリングが 切れました。もう一度 ペアリングしてください"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pairing has expired. Please pair again"
+          }
+        }
+      }
+    },
     "Muse に つながっています": {
       "extractionState": "manual",
       "localizations": {

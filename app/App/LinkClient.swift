@@ -102,6 +102,44 @@ final class LinkClient {
         }
     }
 
+    /// POST {apiBase}/device_token/refresh でトークンペアを回転する
+    /// (公式 muse_api.py: refresh_device_token と同経路)。
+    /// access_token は決して提示しない: サーバが 200 で代替トークンを
+    /// 返しても全エンドポイントで拒否される組み合わせがあり、動いている
+    /// 資格情報を上書きしてしまうため。
+    /// 401 はペアリング喪失 (再ペアリングが必要) として http(401) を投げる。
+    /// リダイレクトは公式クライアントでは同一オリジン内・307/308 のみ
+    /// 追随するが、URLSession の既定動作に任せる (apiBase は許可リスト済み
+    /// の公式ホストのみで、実質リダイレクトは想定していない)。
+    static func refreshDeviceToken(apiBase: String, refreshToken: String,
+                                   deviceID: String, sdkToken: String)
+        async throws -> (accessToken: String, refreshToken: String) {
+        let base = apiBase.isEmpty ? "https://api.muse.ai" : apiBase
+        // アプリが渡す refresh_token には hatch_refresh: プレフィックスが
+        // 既に付いていることがある。二重に付けるとサーバに拒否されるので、
+        // 最後の ":" より後ろだけを本体として付け直す。
+        let rawRefresh = refreshToken.split(separator: ":").last.map(String.init) ?? refreshToken
+        var body: [String: Any] = ["device_id": deviceID]
+        if !sdkToken.isEmpty { body["sdk_token"] = sdkToken }
+        var request = URLRequest(url: URL(string: base + "/device_token/refresh")!)
+        request.httpMethod = "POST"
+        request.setValue("Bearer hatch_refresh:\(rawRefresh)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        request.timeoutInterval = 15
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            throw LinkError.http((response as? HTTPURLResponse)?.statusCode ?? -1)
+        }
+        guard var root = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { throw LinkError.badResponse }
+        if let payload = root["payload"] as? [String: Any] { root = payload }
+        guard let accessToken = root["access_token"] as? String, !accessToken.isEmpty,
+              let newRefreshToken = root["refresh_token"] as? String, !newRefreshToken.isEmpty
+        else { throw LinkError.badResponse }
+        return (accessToken, newRefreshToken)
+    }
+
     // MARK: - Connect
 
     func connect(noiseHost: String, vm: VM) async throws {
@@ -131,6 +169,12 @@ final class LinkClient {
             try initiator.readMessage2(msg2)
             try await task.send(.data(try initiator.writeMessage3()))
         } catch {
+            // アップグレード自体が 401 で拒否された場合は、資格情報の
+            // 取り直し (fetch_vms のやり直し + 必要ならトークン回転) が
+            // 正しい対処なので、呼び出し側が判別できる形で投げる。
+            if let http = task.response as? HTTPURLResponse, http.statusCode == 401 {
+                throw LinkError.http(401)
+            }
             throw LinkError.stage("Noise ハンドシェイク", error)
         }
         let (send, receive) = initiator.split()

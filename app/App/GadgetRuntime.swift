@@ -105,6 +105,13 @@ final class GadgetRuntime: ObservableObject {
     }
 
     private var connectTask: Task<LinkClient?, Never>?
+    /// トークン回転の実行中タスク (同時実行を1つに束ねる)。
+    private var refreshTask: Task<[String: String], Error>?
+    /// refresh 自体が 401 だった (ペアリング喪失)。再ペアリングが
+    /// 済むまで接続試行を止める (再接続ループで回転を連打しない)。
+    private var pairingRevoked = false
+    /// 回転直後も 401 が続いた場合のクールダウン期限。
+    private var refreshCooldownUntil: Date?
 
     /// 資格情報があれば VM へ接続して link.register まで済ませる。
     /// ペアリング直後に Muse アプリが「デバイスがオンラインになったか」を
@@ -124,10 +131,90 @@ final class GadgetRuntime: ObservableObject {
 
     private func performConnect() async -> LinkClient? {
         if let linkClient { return linkClient }
+        if pairingRevoked {
+            setupStateText = String(localized: "ペアリングが 切れました。もう一度 ペアリングしてください")
+            return nil
+        }
         guard let data = KeychainStore.get(account: Self.provisionedKey),
-              let dict = try? JSONSerialization.jsonObject(with: data) as? [String: String],
+              var dict = try? JSONSerialization.jsonObject(with: data) as? [String: String],
               let accessToken = dict["access_token"], !accessToken.isEmpty
         else { return nil }
+        // access_token は数時間で切れる。401 (fetch_vms か WS アップグレード)
+        // なら refresh_token で1回だけ回転し、新しいペアで接続を1回だけ
+        // やり直す。回転後も 401 なら止める (公式 service.py と同じ方針)。
+        for attempt in 0...1 {
+            do {
+                return try await attemptConnect(dict: dict)
+            } catch LinkClient.LinkError.http(let code) where code == 401 && attempt == 0 {
+                guard let refreshToken = dict["refresh_token"], !refreshToken.isEmpty else {
+                    GadgetLog.shared.add("link: 401 ですが refresh_token がありません")
+                    setupStateText = "接続で失敗: HTTP 401"
+                    return nil
+                }
+                if let until = refreshCooldownUntil, Date() < until {
+                    GadgetLog.shared.add("link: 401 ですがトークン回転のクールダウン中です")
+                    setupStateText = "接続で失敗: HTTP 401"
+                    return nil
+                }
+                do {
+                    dict = try await refreshTokens(dict: dict)
+                } catch LinkClient.LinkError.http(let refreshCode) where refreshCode == 401 {
+                    pairingRevoked = true
+                    GadgetLog.shared.add("link: トークン回転も 401 — ペアリングが切れています。再ペアリングしてください")
+                    setupStateText = String(localized: "ペアリングが 切れました。もう一度 ペアリングしてください")
+                    return nil
+                } catch {
+                    GadgetLog.shared.add("link: トークン回転に失敗 \(describe(error))")
+                    setupStateText = "接続で失敗: \(describe(error))"
+                    return nil
+                }
+            } catch LinkClient.LinkError.http(let code) where code == 401 {
+                // 回転直後も 401。回転を連打しないようクールダウンを置く。
+                refreshCooldownUntil = Date().addingTimeInterval(300)
+                GadgetLog.shared.add("link: トークン回転後も 401 — 接続を止めます")
+                setupStateText = "接続で失敗: HTTP 401"
+                return nil
+            } catch {
+                GadgetLog.shared.add("link: 接続失敗 \(describe(error))")
+                setupStateText = "接続で失敗: \(describe(error))"
+                return nil
+            }
+        }
+        return nil
+    }
+
+    /// トークンペアの回転。同時実行は1つに束ねる。
+    private func refreshTokens(dict: [String: String]) async throws -> [String: String] {
+        if let refreshTask { return try await refreshTask.value }
+        let task = Task { try await self.performRefresh(dict: dict) }
+        refreshTask = task
+        defer { refreshTask = nil }
+        return try await task.value
+    }
+
+    private func performRefresh(dict: [String: String]) async throws -> [String: String] {
+        guard let refreshToken = dict["refresh_token"], !refreshToken.isEmpty else {
+            throw LinkClient.LinkError.detail("refresh_token がありません")
+        }
+        GadgetLog.shared.add("link: アクセストークンが切れたため回転します")
+        let pair = try await LinkClient.refreshDeviceToken(
+            apiBase: dict["api_url_v2"] ?? "",
+            refreshToken: refreshToken,
+            deviceID: dict["node_id"] ?? identity.nodeID,
+            sdkToken: sdkToken)
+        var updated = dict
+        updated["access_token"] = pair.accessToken
+        updated["refresh_token"] = pair.refreshToken
+        updated["access_token_saved_at"] = String(Int(Date().timeIntervalSince1970))
+        if let data = try? JSONSerialization.data(withJSONObject: updated) {
+            KeychainStore.set(data, account: Self.provisionedKey)
+        }
+        GadgetLog.shared.add("link: トークン回転 ok")
+        return updated
+    }
+
+    private func attemptConnect(dict: [String: String]) async throws -> LinkClient? {
+        guard let accessToken = dict["access_token"], !accessToken.isEmpty else { return nil }
         do {
             let vms = try await LinkClient.fetchVMs(
                 apiBase: dict["api_url_v2"] ?? "", accessToken: accessToken)
@@ -159,7 +246,12 @@ final class GadgetRuntime: ObservableObject {
                 clear it with display.show_animation. The app is connected only \
                 while in the foreground, so commands fail when it is not open.
                 """
-            try await client.connect(noiseHost: dict["noise_host"] ?? "", vm: vm)
+            do {
+                try await client.connect(noiseHost: dict["noise_host"] ?? "", vm: vm)
+            } catch {
+                client.disconnect()
+                throw error
+            }
             linkClient = client
             GadgetLog.shared.add("link: 登録完了 (オンライン)")
             setupStateText = String(localized: "Muse に つながっています")
@@ -174,9 +266,9 @@ final class GadgetRuntime: ObservableObject {
             }
             return client
         } catch {
-            GadgetLog.shared.add("link: 接続失敗 \(describe(error))")
-            setupStateText = "接続で失敗: \(describe(error))"
-            return nil
+            // 401 の回転リトライ判定は performConnect 側で行うので、
+            // ここでは握りつぶさずそのまま投げる。
+            throw error
         }
     }
 
@@ -517,6 +609,8 @@ final class GadgetRuntime: ObservableObject {
             KeychainStore.set(data, account: Self.provisionedKey)
         }
         isProvisioned = true
+        pairingRevoked = false
+        refreshCooldownUntil = nil
         setupStateText = String(localized: "ペアリング完了! Muse へ接続します")
         // Muse アプリはペアリング後に「新しいペアリングで」デバイスが
         // オンラインになるのを待つ。古い接続が残っていると新しい資格情報で
@@ -606,6 +700,8 @@ final class GadgetRuntime: ObservableObject {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
                 guard let self, !Task.isCancelled else { break }
+                // ペアリング喪失時は再ペアリングまで再接続を止める。
+                if self.pairingRevoked { break }
                 if await self.ensureConnected() != nil { break }
                 delay = min(delay * 2, 60)
             }
