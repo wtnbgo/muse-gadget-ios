@@ -16,6 +16,15 @@ final class GadgetRuntime: ObservableObject {
     @Published var voiceReplyEnabled: Bool {
         didSet { UserDefaults.standard.set(voiceReplyEnabled, forKey: "voiceReplyEnabled") }
     }
+    /// 読み上げエンジン: "server" (アカウントの声) / "chibi" (全部端末内) /
+    /// "fallback" (サーバ優先、取れないものだけ端末内)。
+    @Published var ttsEngine: String {
+        didSet { UserDefaults.standard.set(ttsEngine, forKey: "ttsEngine") }
+    }
+    /// chibi の声: "mio" / "yamato"。
+    @Published var chibiVoice: String {
+        didSet { UserDefaults.standard.set(chibiVoice, forKey: "chibiVoice") }
+    }
     /// ローカル通知 (能動メッセージのバナー + 朝の定時通知) を使うか。
     @Published var notificationsEnabled: Bool {
         didSet {
@@ -62,6 +71,8 @@ final class GadgetRuntime: ObservableObject {
         UIDevice.current.isBatteryMonitoringEnabled = true
         voiceReplyEnabled = UserDefaults.standard.object(forKey: "voiceReplyEnabled") as? Bool ?? true
         notificationsEnabled = UserDefaults.standard.object(forKey: "notificationsEnabled") as? Bool ?? true
+        ttsEngine = UserDefaults.standard.string(forKey: "ttsEngine") ?? "server"
+        chibiVoice = UserDefaults.standard.string(forKey: "chibiVoice") ?? "mio"
         identity = GadgetIdentity.loadOrCreate()
         UNUserNotificationCenter.current().delegate = notificationDelegate
         if notificationsEnabled {
@@ -85,6 +96,12 @@ final class GadgetRuntime: ObservableObject {
             userDefaultsKey: Self.provisionedKey, account: Self.provisionedKey) != nil
         if isProvisioned {
             Task { await ensureConnected() }
+        }
+        if ProcessInfo.processInfo.environment["CHIBI_TEST"] == "1" {
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                self.speakTextChibi("こんにちは。端末内の声で読み上げています。")
+            }
         }
     }
 
@@ -352,14 +369,45 @@ final class GadgetRuntime: ObservableObject {
     /// テキスト表示は成立しているので、ログだけ残して黙る)。
     /// 追加メッセージが複数あるときは ID ごとに順番に読み上げる。
     private func speakIfEnabled(_ result: (text: String, messageIDs: [String], client: LinkClient)) {
-        guard voiceReplyEnabled, !result.messageIDs.isEmpty else { return }
-        speakQueue(messageIDs: result.messageIDs, client: result.client)
+        guard voiceReplyEnabled else { return }
+        if ttsEngine == "chibi" {
+            speakTextChibi(result.text)
+        } else if !result.messageIDs.isEmpty {
+            speakQueue(messageIDs: result.messageIDs, client: result.client, fallbackText: result.text)
+        } else if ttsEngine == "fallback" {
+            speakTextChibi(result.text)
+        }
+    }
+
+    /// chibi-tts でテキストを端末内合成して再生する。
+    /// 能動メッセージ (サーバ読み上げが取れない) の読み上げもこれで賄う。
+    func speakTextChibi(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        isSpeaking = true
+        voiceGeneration += 1
+        let generation = voiceGeneration
+        Task {
+            do {
+                let wav = try await ChibiTTS.shared.synthesize(text: trimmed, voice: chibiVoice)
+                guard generation == voiceGeneration else { return }
+                GadgetLog.shared.add("chibi: 合成 ok (\(wav.count) bytes)")
+                if voicePlayer.play(wav) {
+                    await withCheckedContinuation { continuation in
+                        speakFinishContinuation = continuation
+                    }
+                }
+            } catch {
+                GadgetLog.shared.add("chibi: 合成に失敗 \(describe(error))")
+            }
+            if generation == voiceGeneration { isSpeaking = false }
+        }
     }
 
     /// 再生終了待ちの継続 (順番読み上げ用)。
     private var speakFinishContinuation: CheckedContinuation<Void, Never>?
 
-    private func speakQueue(messageIDs: [String], client: LinkClient) {
+    private func speakQueue(messageIDs: [String], client: LinkClient, fallbackText: String? = nil) {
         // 音声の取得中から「話している」扱いにして、取得に時間がかかっても
         // ホーム画面の状態が先に待機へ戻らないようにする。
         isSpeaking = true
@@ -379,6 +427,10 @@ final class GadgetRuntime: ObservableObject {
                     }
                 } catch {
                     GadgetLog.shared.add("voice: おへんじ音声の取得に失敗 \(describe(error))")
+                    if ttsEngine == "fallback", let fallbackText {
+                        speakTextChibi(fallbackText)
+                        return
+                    }
                 }
             }
             if generation == voiceGeneration { isSpeaking = false }
@@ -504,8 +556,14 @@ final class GadgetRuntime: ObservableObject {
         pushedText = text
         pushedImage = nil
         schedulePushedClear(durationMs: nil)
-        if voiceReplyEnabled, let messageID {
-            speakQueue(messageIDs: [messageID], client: client)
+        if voiceReplyEnabled {
+            if ttsEngine == "chibi" {
+                speakTextChibi(text)
+            } else if let messageID {
+                speakQueue(messageIDs: [messageID], client: client, fallbackText: text)
+            } else if ttsEngine == "fallback" {
+                speakTextChibi(text)
+            }
         }
     }
 

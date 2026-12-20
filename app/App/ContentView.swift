@@ -682,6 +682,25 @@ struct SettingsView: View {
                 }
                 .font(.system(size: 15, design: .rounded))
                 .padding(.horizontal, 40)
+                Picker("読み上げエンジン", selection: $runtime.ttsEngine) {
+                    Text("サーバ (アカウントの声)").tag("server")
+                    Text("全部 端末内 chibi").tag("chibi")
+                    Text("サーバ優先、無いものだけ chibi").tag("fallback")
+                }
+                .font(.system(size: 15, design: .rounded))
+                .padding(.horizontal, 40)
+                if runtime.ttsEngine != "server" {
+                    Picker("chibi の声", selection: $runtime.chibiVoice) {
+                        Text("mio").tag("mio")
+                        Text("yamato").tag("yamato")
+                    }
+                    .font(.system(size: 15, design: .rounded))
+                    .padding(.horizontal, 40)
+                    Button("chibi の声を テストする") {
+                        runtime.speakTextChibi("こんにちは。端末内の声で読み上げています。")
+                    }
+                    .buttonStyle(.bordered)
+                }
                 Toggle(isOn: $runtime.notificationsEnabled) {
                     Text("通知で しらせる (朝8:55 + 能動メッセージ)")
                 }

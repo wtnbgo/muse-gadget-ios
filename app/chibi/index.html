@@ -1,0 +1,45 @@
+<!doctype html>
+<meta charset="utf-8">
+<script type="module">
+import { load as loadTts } from "./js/tts.mjs";
+import { load as loadYomi } from "./js/yomi.mjs";
+
+let speaker = null;
+async function init() {
+  const [ttsBytes, yomiBytes, words] = await Promise.all([
+    fetch("models/chibi-tts-int4.gguf").then(r => r.arrayBuffer()),
+    fetch("models/chibi-yomi-int4.gguf").then(r => r.arrayBuffer()),
+    fetch("models/words.tsv").then(r => r.text()),
+  ]);
+  const reader = await loadYomi(new Uint8Array(yomiBytes), { words });
+  speaker = await loadTts(new Uint8Array(ttsBytes), { reader });
+  window.webkit.messageHandlers.chibi.postMessage({ type: "ready", voices: speaker.voices });
+}
+
+// Swift から呼ばれる: speak(id, text, voice)
+window.speak = async (id, text, voice) => {
+  try {
+    if (!speaker) await init();
+    const { audio, sampleRate } = speaker.speak(text, { voice });
+    // Float32 -> Int16 -> base64
+    const pcm = new Int16Array(audio.length);
+    for (let i = 0; i < audio.length; i++) {
+      pcm[i] = Math.max(-32768, Math.min(32767, Math.round(audio[i] * 32767)));
+    }
+    const bytes = new Uint8Array(pcm.buffer);
+    let binary = "";
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    window.webkit.messageHandlers.chibi.postMessage(
+      { type: "audio", id, sampleRate, pcmBase64: btoa(binary) });
+  } catch (e) {
+    window.webkit.messageHandlers.chibi.postMessage(
+      { type: "error", id, message: String(e && e.message || e) });
+  }
+};
+
+init().catch(e => window.webkit.messageHandlers.chibi.postMessage(
+  { type: "error", id: -1, message: String(e && e.message || e) }));
+</script>

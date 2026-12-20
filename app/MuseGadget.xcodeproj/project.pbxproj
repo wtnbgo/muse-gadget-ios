@@ -6,8 +6,13 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		AA0000000000000000000010 /* chibi in Resources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000011 /* chibi */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXFileReference section */
 		AA0000000000000000000001 /* MuseGadget.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MuseGadget.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA0000000000000000000011 /* chibi */ = {isa = PBXFileReference; lastKnownFileType = folder; path = chibi; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -33,6 +38,7 @@
 			isa = PBXGroup;
 			children = (
 				AA0000000000000000000002 /* App */,
+				AA0000000000000000000011 /* chibi */,
 				AA0000000000000000000005 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -106,6 +112,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				AA0000000000000000000010 /* chibi in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
