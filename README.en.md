@@ -75,7 +75,13 @@ background in [files/DESIGN.md](files/DESIGN.md), and the plan in
 
 ## Documents
 
-Most documents are in Japanese; this is the reading order by purpose.
+To have your own Muse work from this repository, point it at
+[AGENTS.md](AGENTS.md): it maps each kind of request to the right
+guide and lists the ground rules (no secrets in chat, approval before
+anything external, and so on).
+
+For humans, most documents are in Japanese; this is the reading order
+by purpose.
 
 - Getting started: [files/SETUP.md](files/SETUP.md) (setup),
   [files/BUILD.md](files/BUILD.md) (building)
