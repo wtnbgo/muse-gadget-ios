@@ -26,6 +26,12 @@ implementation as the specification. No SDK code is included.
   syncs to the device and changes with the app's state (idle / listening /
   thinking / replying). The initial state is NOIMAGE; no personal assets
   are bundled
+- **On-device read-aloud**: Bundles chibi-tts + chibi-yomi (Simulacra,
+  Apache-2.0, about 10 MB total). Settings offer three modes: server
+  voice (your account voice), all on-device chibi, or server-first
+  with chibi only when no server audio exists — the last mode also
+  reads proactive messages and briefings aloud in an on-device voice
+  (mio / yamato)
 - **Pushed display**: Muse can show a text or image card on the home
   screen with `display.text` / `display.draw_url`
   (`display.show_animation` clears it)
