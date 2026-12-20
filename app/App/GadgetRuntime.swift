@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import UIKit
+import UserNotifications
 
 /// identity / BLE / セットアップ状態機械を束ねる実行時オブジェクト。
 /// トークンと資格情報は Keychain に置く (旧 UserDefaults 保存からは初回に移行)。
@@ -14,6 +15,19 @@ final class GadgetRuntime: ObservableObject {
     /// おへんじを声で読むか (既定 ON)。OFF ならテキスト表示だけ。
     @Published var voiceReplyEnabled: Bool {
         didSet { UserDefaults.standard.set(voiceReplyEnabled, forKey: "voiceReplyEnabled") }
+    }
+    /// ローカル通知 (能動メッセージのバナー + 朝の定時通知) を使うか。
+    @Published var notificationsEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(notificationsEnabled, forKey: "notificationsEnabled")
+            if notificationsEnabled {
+                requestNotificationAuthorization()
+                scheduleMorningNotification()
+            } else {
+                UNUserNotificationCenter.current()
+                    .removePendingNotificationRequests(withIdentifiers: [Self.morningNotificationID])
+            }
+        }
     }
     /// 声のおへんじを再生中か (ホーム画面の状態表示用)。
     @Published var isSpeaking: Bool = false
@@ -36,11 +50,19 @@ final class GadgetRuntime: ObservableObject {
 
     private static let tokenKey = "sdkToken"
     private static let provisionedKey = "provisionedCredentials"
+    private static let morningNotificationID = "morning-briefing"
+    private let notificationDelegate = NotificationDelegate()
 
     init() {
         UIDevice.current.isBatteryMonitoringEnabled = true
         voiceReplyEnabled = UserDefaults.standard.object(forKey: "voiceReplyEnabled") as? Bool ?? true
+        notificationsEnabled = UserDefaults.standard.object(forKey: "notificationsEnabled") as? Bool ?? true
         identity = GadgetIdentity.loadOrCreate()
+        UNUserNotificationCenter.current().delegate = notificationDelegate
+        if notificationsEnabled {
+            requestNotificationAuthorization()
+            scheduleMorningNotification()
+        }
         voicePlayer.onFinish = { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
@@ -371,9 +393,47 @@ final class GadgetRuntime: ObservableObject {
     /// 待機中に自分のセッションへ書き込まれた能動メッセージ。
     /// カード表示し、読み上げが有効なら声でも読む (音声モダリティで
     /// ない返信は MP3 が取れないことがあり、その場合は表示だけ)。
+    // MARK: ローカル通知
+
+    private func requestNotificationAuthorization() {
+        UNUserNotificationCenter.current()
+            .requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+                GadgetLog.shared.add("notify: 許可 \(granted ? "ok" : "なし")")
+            }
+    }
+
+    /// 朝の定時通知 (毎日 08:55)。中身は開いたときに購読で受け取る。
+    private func scheduleMorningNotification() {
+        let content = UNMutableNotificationContent()
+        content.title = "Muse Gadget"
+        content.body = String(localized: "朝のブリーフィングの時間です。開いて確認してください。")
+        content.sound = .default
+        var components = DateComponents()
+        components.hour = 8
+        components.minute = 55
+        let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: true)
+        let request = UNNotificationRequest(
+            identifier: Self.morningNotificationID, content: content, trigger: trigger)
+        UNUserNotificationCenter.current().add(request)
+    }
+
+    /// 能動メッセージ/display.text をバナー+音でも知らせる。
+    /// 前面でも delegate がバナーを出すので、画面を見ていないときも気づける。
+    private func notifyLocally(body: String) {
+        guard notificationsEnabled else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "Muse Gadget"
+        content.body = String(body.prefix(120))
+        content.sound = .default
+        let request = UNNotificationRequest(
+            identifier: "proactive-\(UUID().uuidString)", content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request)
+    }
+
     private func handleProactiveReply(text: String, messageID: String?, client: LinkClient) {
         lastProactiveAt = Date()
         GadgetLog.shared.add("push: 能動メッセージを受信 (\(text.count) 文字)")
+        notifyLocally(body: text)
         pushedText = text
         pushedImage = nil
         schedulePushedClear(durationMs: nil)
@@ -686,6 +746,7 @@ final class GadgetRuntime: ObservableObject {
             pushedText = text
             pushedImage = nil
             schedulePushedClear(durationMs: params["duration_ms"] as? Int)
+            notifyLocally(body: text)
             GadgetLog.shared.add("display: text を表示 (\(text.count) 文字)")
             return (true, ["shown": true], nil)
         case "display.draw_url":
@@ -867,5 +928,15 @@ final class VoiceReplyPlayer: NSObject, AVAudioPlayerDelegate {
         try? AVAudioSession.sharedInstance().setActive(
             false, options: .notifyOthersOnDeactivation)
         onFinish?()
+    }
+}
+
+/// 前面でもローカル通知のバナー+音を出すための delegate。
+final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        [.banner, .sound, .list]
     }
 }

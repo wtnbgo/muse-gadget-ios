@@ -682,6 +682,11 @@ struct SettingsView: View {
                 }
                 .font(.system(size: 15, design: .rounded))
                 .padding(.horizontal, 40)
+                Toggle(isOn: $runtime.notificationsEnabled) {
+                    Text("通知で しらせる (朝8:55 + 能動メッセージ)")
+                }
+                .font(.system(size: 15, design: .rounded))
+                .padding(.horizontal, 40)
                 Button("お返事の声を テストする") {
                     runBusy("お返事の声の テスト") { await runtime.testVoiceReply() }
                 }
