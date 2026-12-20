@@ -24,8 +24,13 @@ final class GadgetRuntime: ObservableObject {
                 requestNotificationAuthorization()
                 scheduleMorningNotification()
             } else {
-                UNUserNotificationCenter.current()
-                    .removePendingNotificationRequests(withIdentifiers: [Self.morningNotificationID])
+                let center = UNUserNotificationCenter.current()
+                Task {
+                    let pending = await center.pendingNotificationRequests()
+                    center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter {
+                        $0.hasPrefix("sched-") || $0 == Self.morningNotificationID
+                    })
+                }
             }
         }
     }
@@ -301,6 +306,7 @@ final class GadgetRuntime: ObservableObject {
                 }
             }
             Task { await client.startWatching(sessionID: gadgetSessionID) }
+            syncNotificationSchedule(client: client)
             setupStateText = String(localized: "Muse に つながっています")
             // 接続できたら裏でアバター同期を確認する。identity 方式は
             // updated_ms が不変なら小さな GET 1回で済むので、未同期でなくても
@@ -402,7 +408,68 @@ final class GadgetRuntime: ObservableObject {
             }
     }
 
+    /// Muse 側の通知予定 (schedule.json) を取得してローカル通知に反映する。
+    /// 予定の管理はサーバ側 (Muse) が行い、アプリは拾って登録するだけ。
+    /// 取得できなければ既定の朝通知のままにする。
+    private func syncNotificationSchedule(client: LinkClient) {
+        guard notificationsEnabled else { return }
+        Task {
+            do {
+                guard let data = try await client.fetchNotificationSchedule(),
+                      let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let items = root["notifications"] as? [[String: Any]] else {
+                    GadgetLog.shared.add("notify: 予定ファイルなし (既定のまま)")
+                    return
+                }
+                let center = UNUserNotificationCenter.current()
+                let pending = await center.pendingNotificationRequests()
+                let oldIDs = pending.map(\.identifier).filter {
+                    $0.hasPrefix("sched-") || $0 == Self.morningNotificationID
+                }
+                center.removePendingNotificationRequests(withIdentifiers: oldIDs)
+                var count = 0
+                for item in items {
+                    guard let id = item["id"] as? String,
+                          let hour = item["hour"] as? Int,
+                          let minute = item["minute"] as? Int else { continue }
+                    let content = UNMutableNotificationContent()
+                    content.title = item["title"] as? String ?? "Muse Gadget"
+                    content.body = item["body"] as? String ?? ""
+                    content.sound = .default
+                    let weekdays = item["weekdays"] as? [Int]
+                    if let weekdays, !weekdays.isEmpty {
+                        for weekday in weekdays {
+                            var components = DateComponents()
+                            components.hour = hour
+                            components.minute = minute
+                            components.weekday = weekday
+                            let trigger = UNCalendarNotificationTrigger(
+                                dateMatching: components, repeats: true)
+                            try? await center.add(UNNotificationRequest(
+                                identifier: "sched-\(id)-\(weekday)",
+                                content: content, trigger: trigger))
+                            count += 1
+                        }
+                    } else {
+                        var components = DateComponents()
+                        components.hour = hour
+                        components.minute = minute
+                        let trigger = UNCalendarNotificationTrigger(
+                            dateMatching: components, repeats: true)
+                        try? await center.add(UNNotificationRequest(
+                            identifier: "sched-\(id)", content: content, trigger: trigger))
+                        count += 1
+                    }
+                }
+                GadgetLog.shared.add("notify: 予定を同期 (\(count) 件)")
+            } catch {
+                GadgetLog.shared.add("notify: 予定取得失敗 \(error)")
+            }
+        }
+    }
+
     /// 朝の定時通知 (毎日 08:55)。中身は開いたときに購読で受け取る。
+    /// サーバ側の予定を取得できたらそちらに置き換わる。
     private func scheduleMorningNotification() {
         let content = UNMutableNotificationContent()
         content.title = "Muse Gadget"

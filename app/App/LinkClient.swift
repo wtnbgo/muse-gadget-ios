@@ -632,6 +632,21 @@ final class LinkClient {
         throw LinkError.http(404)
     }
 
+    /// Muse 側で管理する通知予定 JSON を取得する。
+    /// 経路は公式 display.draw_file と同じ /fs/raw/ (Noise セッション越し、
+    /// 公開リンク不要)。ファイルが無ければ nil。
+    func fetchNotificationSchedule() async throws -> Data? {
+        let (status, data) = try await request(
+            verb: "GET",
+            path: "/fs/raw/workspace/gadget-notifications/schedule.json",
+            body: Data(),
+            service: ServiceTypeValue.daemon,
+            headers: [HTTPHeaderField(key: "Accept", value: "application/json")])
+        if status == 404 { return nil }
+        guard (200..<300).contains(status) else { throw LinkError.http(status) }
+        return data
+    }
+
     /// JPEG 画像を送り、回答テキストを待つ (公式 send_image と同形式、2MiB まで)。
     func sendImageAndWaitReply(jpegData: Data, question: String, sessionID: String,
                                voiceReply: Bool = false,
