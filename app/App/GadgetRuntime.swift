@@ -38,6 +38,7 @@ final class GadgetRuntime: ObservableObject {
     private static let provisionedKey = "provisionedCredentials"
 
     init() {
+        UIDevice.current.isBatteryMonitoringEnabled = true
         voiceReplyEnabled = UserDefaults.standard.object(forKey: "voiceReplyEnabled") as? Bool ?? true
         identity = GadgetIdentity.loadOrCreate()
         voicePlayer.onFinish = { [weak self] in
@@ -710,12 +711,45 @@ final class GadgetRuntime: ObservableObject {
         case "display.show_animation":
             clearPushed()
             return (true, ["shown": false], nil)
+        case "device.health":
+            return (true, healthPayload(), nil)
         default:
             return (false, nil, "unsupported command")
         }
     }
 
     // MARK: - 診断 (つながりかた)
+
+    /// device.health の応答。秘密情報は含めない。
+    private func healthPayload() -> [String: Any] {
+        var payload: [String: Any] = [
+            "node_id": identity.nodeID,
+            "provisioned": isProvisioned,
+            "connected": linkClient?.isConnected ?? false,
+            "watching": linkClient?.isWatching ?? false,
+            "voice_reply_enabled": voiceReplyEnabled,
+            "session_id_prefix": String(gadgetSessionID.prefix(8)),
+        ]
+        if let connectedAt {
+            payload["connected_at"] = Int(connectedAt.timeIntervalSince1970)
+        }
+        if let lastProactiveAt {
+            payload["last_proactive_at"] = Int(lastProactiveAt.timeIntervalSince1970)
+        }
+        if let data = KeychainStore.get(account: Self.provisionedKey),
+           let dict = try? JSONSerialization.jsonObject(with: data) as? [String: String] {
+            if let savedAt = dict["access_token_saved_at"].flatMap(Int.init) {
+                payload["access_token_saved_at"] = savedAt
+            }
+            if let host = dict["noise_host"] { payload["noise_host"] = host }
+        }
+        if let updatedMs = AvatarStore.identityRecord?.updatedMs {
+            payload["avatar_updated_ms"] = updatedMs
+        }
+        payload["battery_level"] = UIDevice.current.batteryLevel >= 0
+            ? Int(UIDevice.current.batteryLevel * 100) : -1
+        return payload
+    }
 
     /// 設定画面の「つながりかた」表示を更新する。秘密情報 (トークン値)
     /// は出さず、状態と時刻だけを出す。

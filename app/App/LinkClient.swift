@@ -431,6 +431,11 @@ final class LinkClient {
                 "required": [String: Any](),
                 "optional": [String: Any](),
             ],
+            "device.health": [
+                "description": "Report this gadget's connection health: link state, session subscription (proactive message reception), token age, avatar revision, last proactive message time. No secrets are included.",
+                "required": [String: Any](),
+                "optional": [String: Any](),
+            ],
         ]
         if guide != nil {
             commands["device.guide"] = [
