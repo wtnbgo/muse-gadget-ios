@@ -599,7 +599,7 @@ final class LinkClient {
     /// テキストメッセージを送り、自分の Muse の回答を待つ。
     /// 返り値は回答テキストと、そのメッセージ ID (音声取得用)。
     func sendChatAndWaitReply(text: String, sessionID: String, voiceReply: Bool = false,
-                              timeoutSeconds: Double = 120) async throws -> (text: String, messageID: String?) {
+                              timeoutSeconds: Double = 120) async throws -> (text: String, messageIDs: [String]) {
         let body = try chatBody(message: text, sessionID: sessionID, voiceReply: voiceReply)
         return try await postAndWaitReply(chatBody: body, sessionID: sessionID, timeoutSeconds: timeoutSeconds)
     }
@@ -626,7 +626,7 @@ final class LinkClient {
     /// JPEG 画像を送り、回答テキストを待つ (公式 send_image と同形式、2MiB まで)。
     func sendImageAndWaitReply(jpegData: Data, question: String, sessionID: String,
                                voiceReply: Bool = false,
-                               timeoutSeconds: Double = 120) async throws -> (text: String, messageID: String?) {
+                               timeoutSeconds: Double = 120) async throws -> (text: String, messageIDs: [String]) {
         guard !jpegData.isEmpty, jpegData.count <= 2 * 1024 * 1024 else { throw LinkError.closed }
         let image: [String: Any] = [
             "type": "file", "mime_type": "image/jpeg", "filename": "photo.jpg",
@@ -639,7 +639,7 @@ final class LinkClient {
 
     /// WAV の音声ノートを送り、回答テキストを待つ (公式 send_voice と同形式)。
     func sendVoiceAndWaitReply(wavData: Data, sessionID: String, voiceReply: Bool = false,
-                               timeoutSeconds: Double = 120) async throws -> (text: String, messageID: String?) {
+                               timeoutSeconds: Double = 120) async throws -> (text: String, messageIDs: [String]) {
         guard !wavData.isEmpty, wavData.count <= 2 * 1024 * 1024 else { throw LinkError.closed }
         let voice: [String: Any] = [
             "type": "file", "mime_type": "audio/wav", "filename": "voice_note.wav",
@@ -962,15 +962,66 @@ final class LinkClient {
     }
 
     private func postAndWaitReply(chatBody: Data, sessionID: String,
-                                  timeoutSeconds: Double) async throws -> (text: String, messageID: String?) {
+                                  timeoutSeconds: Double) async throws -> (text: String, messageIDs: [String]) {
         let collector = try await postAndCollect(chatBody: chatBody, sessionID: sessionID, timeoutSeconds: timeoutSeconds)
-        if let reply = collector.finishedReply {
-            return (reply, collector.finishedMessageID)
+        if !collector.finishedReplies.isEmpty {
+            // 追加メッセージも含め全部つなげて返す。読み上げは ID ごとに順番に。
+            let text = collector.finishedReplies.map(\.text).joined(separator: "\n\n")
+            let ids = collector.finishedReplies.compactMap(\.messageID)
+            return (text, ids)
         }
         if let partial = collector.bestText {
-            return (partial, collector.finishedMessageID)
+            return (partial, collector.finishedMessageID.map { [$0] } ?? [])
         }
         throw LinkError.timeout
+    }
+
+    // MARK: - 待機中のセッション購読 (能動受信)
+
+    /// 待機中に自分のセッションへ書き込まれた返信の通知先。
+    /// ターン実行中は購読を止めるので、ここに来るのは能動メッセージだけ。
+    var onSessionReply: ((String, String?) -> Void)?
+    private var watchStreamID: Int64?
+    private var watchSessionID: String?
+
+    /// 自分のセッションの購読を張りっぱなしにして、能動メッセージを拾う。
+    /// セッション未作成 (404) のときは黙って諦める (最初のターン後に
+    /// postAndCollect が張り直す)。
+    func startWatching(sessionID: String) async {
+        if watchStreamID != nil, watchSessionID == sessionID { return }
+        stopWatching()
+        let collector = ReplyCollector(sessionID: sessionID)
+        collector.onFinishedReply = { [weak self] text, messageID in
+            self?.onSessionReply?(text, messageID)
+        }
+        do {
+            let body = try JSONSerialization.data(withJSONObject: ["session_id": sessionID])
+            let streamID = try await streamingRequest(
+                verb: "POST", path: "/chat/subscribe", body: body,
+                service: ServiceTypeValue.daemon,
+                headers: [
+                    HTTPHeaderField(key: "Content-Type", value: "application/json"),
+                    HTTPHeaderField(key: "Accept", value: "application/x-ndjson"),
+                ],
+                onChunk: { collector.feed($0) })
+            watchStreamID = streamID
+            watchSessionID = sessionID
+            GadgetLog.shared.add("watch: セッション購読を開始")
+        } catch {
+            GadgetLog.shared.add("watch: 購読を開始できませんでした (\(error))")
+        }
+    }
+
+    /// 待機中購読を止める。サーバ側のストリームは残っても、届いた
+    /// チャンクは pending が無いので捨てられる。
+    func stopWatching() {
+        if let watchStreamID {
+            lock.lock()
+            pending.removeValue(forKey: watchStreamID)
+            lock.unlock()
+        }
+        watchStreamID = nil
+        watchSessionID = nil
     }
 
     /// /chat/stream へ投稿し、/chat/subscribe のイベントから回答を組み立てる共通処理。
@@ -980,6 +1031,15 @@ final class LinkClient {
     private func postAndCollect(chatBody: Data, sessionID: String, timeoutSeconds: Double,
                                 stopWhen: ((ReplyCollector) -> Bool)? = nil,
                                 probeEvents: Bool = false) async throws -> ReplyCollector {
+        // ターン中は待機中購読を止める (同じセッションの購読を2本張らない)。
+        // 終わったら張り直して能動受信に戻る。
+        let wasWatching = watchSessionID == sessionID
+        if wasWatching { stopWatching() }
+        defer {
+            if wasWatching {
+                Task { await self.startWatching(sessionID: sessionID) }
+            }
+        }
         let collector = ReplyCollector(sessionID: sessionID)
         collector.probeEvents = probeEvents
         let subscribeBody = try JSONSerialization.data(withJSONObject: ["session_id": sessionID])
@@ -1020,7 +1080,11 @@ final class LinkClient {
         while Date() < deadline {
             if let stopWhen {
                 if stopWhen(collector) { return collector }
-            } else if collector.finishedReply != nil {
+            } else if !collector.finishedReplies.isEmpty, !collector.busy,
+                      collector.taskFinished
+                        || Date().timeIntervalSince(collector.lastActivityAt) >= 3 {
+                // 追加メッセージまで拾う: 全返信確定 + 作業中でない +
+                // (タスク終端 or 3秒静寂) でターンを閉じる。
                 return collector
             }
             // 購読ストリームは status 受信後に continuation が無くなるので、
@@ -1042,6 +1106,18 @@ private final class ReplyCollector {
     private(set) var finishedReply: String?
     /// 確定した返信のメッセージ ID (音声モダリティの MP3 取得用)。
     private(set) var finishedMessageID: String?
+    /// 確定した返信の全件 (到着順、message_id で重複排除)。
+    /// 1ターンに複数の返信が来ることがある (追加メッセージ)。
+    private(set) var finishedReplies: [(text: String, messageID: String?)] = []
+    private var seenFinishedIDs: Set<String> = []
+    /// 最後にターン関連イベントを受けた時刻 (静寂判定用)。
+    private(set) var lastActivityAt = Date()
+    /// task.status が終端状態になったか。
+    private(set) var taskFinished = false
+    /// agent/task が作業中か (公式 muse_turn の busy 相当)。
+    private(set) var busy = false
+    /// 返信が確定するたびに呼ばれる (待機中購読の能動受信用)。
+    var onFinishedReply: ((String, String?) -> Void)?
     private(set) var bestText: String?
     /// イベント内に見つけた画像添付 (base64) と画像 URL (アバター同期用)。
     private(set) var imageDataBase64: String?
@@ -1110,6 +1186,29 @@ private final class ReplyCollector {
         scanForImages(event)
         let messageID = (payload["message_id"] as? String) ?? (event["message_id"] as? String) ?? "default"
 
+        // ターン完了判定 (公式 muse_turn の complete 相当の簡易版):
+        // 全返信確定 + 作業中でない + (タスク終端 or 3秒静寂)。
+        switch name {
+        case "task.status", "agent.status":
+            lastActivityAt = Date()
+            let status = payload["status"] as? String
+            let activity = payload["activity_code"] as? String
+            let terminal: Set<String> = ["completed", "complete", "done", "finished",
+                                         "failed", "error", "cancelled", "canceled"]
+            if name == "task.status", let status {
+                taskFinished = terminal.contains(status)
+                busy = !terminal.contains(status) && status != "idle"
+            }
+            if let activity {
+                busy = !["", "online", "idle"].contains(activity) && !terminal.contains(activity)
+            }
+            if taskFinished { busy = false }
+        case "delta.message_start", "delta.text_append", "delta.message_done", "message.assistant":
+            lastActivityAt = Date()
+        default:
+            break
+        }
+
         switch name {
         case "delta.text_append":
             if let delta = payload["text"] as? String {
@@ -1121,13 +1220,24 @@ private final class ReplyCollector {
             var text = payload["display_text"] as? String
             if text == nil, let content = payload["content"] as? String { text = content }
             if text == nil { text = streamedByMessage[messageID] }
+            var finalText: String?
             if let text, !text.isEmpty {
-                finishedReply = text
-                bestText = text
-                if messageID != "default" { finishedMessageID = messageID }
+                finalText = text
             } else if name == "delta.message_done", let streamed = streamedByMessage[messageID] {
-                finishedReply = streamed
+                finalText = streamed
+            }
+            if let finalText {
+                finishedReply = finalText
+                bestText = finalText
                 if messageID != "default" { finishedMessageID = messageID }
+                // delta.message_done と message.assistant の両方で同じ
+                // 返信が届くことがあるので、message_id で1回だけ数える。
+                if !seenFinishedIDs.contains(messageID) {
+                    seenFinishedIDs.insert(messageID)
+                    finishedReplies.append(
+                        (text: finalText, messageID: messageID == "default" ? nil : messageID))
+                    onFinishedReply?(finalText, messageID == "default" ? nil : messageID)
+                }
             }
         default:
             break

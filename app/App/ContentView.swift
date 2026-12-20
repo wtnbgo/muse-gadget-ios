@@ -203,6 +203,8 @@ struct ContentView: View {
         .onChange(of: state) { _, _ in updateWakeListening() }
         .onChange(of: runtime.isSpeaking) { _, speaking in
             if !speaking, state == .speaking { state = .idle }
+            // 能動メッセージの読み上げでも「おへんじ」表示にする
+            if speaking, state == .idle { state = .speaking }
         }
         .onChange(of: wakeWordEnabled) { _, _ in updateWakeListening() }
         .onChange(of: wakeName) { _, _ in

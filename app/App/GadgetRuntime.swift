@@ -37,7 +37,15 @@ final class GadgetRuntime: ObservableObject {
         voiceReplyEnabled = UserDefaults.standard.object(forKey: "voiceReplyEnabled") as? Bool ?? true
         identity = GadgetIdentity.loadOrCreate()
         voicePlayer.onFinish = { [weak self] in
-            Task { @MainActor in self?.isSpeaking = false }
+            Task { @MainActor in
+                guard let self else { return }
+                if let continuation = self.speakFinishContinuation {
+                    self.speakFinishContinuation = nil
+                    continuation.resume()
+                } else {
+                    self.isSpeaking = false
+                }
+            }
         }
         // 旧 UserDefaults 保存があれば Keychain へ移行する
         _ = KeychainStore.migrateString(userDefaultsKey: Self.tokenKey, account: Self.tokenKey)
@@ -243,8 +251,11 @@ final class GadgetRuntime: ObservableObject {
                 talks by voice (or shows a photo and asks by voice); replies appear \
                 as text and are read aloud. Muse can also push a text card or an \
                 image to the home screen with display.text / display.draw_url, and \
-                clear it with display.show_animation. The app is connected only \
-                while in the foreground, so commands fail when it is not open.
+                clear it with display.show_animation. While idle in the foreground \
+                it also subscribes to its own chat session, so a message written \
+                into that session (e.g. a scheduled briefing) is shown as a card \
+                and read aloud. The app is connected only while in the \
+                foreground, so commands fail when it is not open.
                 """
             do {
                 try await client.connect(noiseHost: dict["noise_host"] ?? "", vm: vm)
@@ -254,6 +265,14 @@ final class GadgetRuntime: ObservableObject {
             }
             linkClient = client
             GadgetLog.shared.add("link: 登録完了 (オンライン)")
+            // 待機中は自分のセッションを購読して能動メッセージを拾う。
+            client.onSessionReply = { [weak self, weak client] text, messageID in
+                Task { @MainActor in
+                    guard let self, let client, self.linkClient === client else { return }
+                    self.handleProactiveReply(text: text, messageID: messageID, client: client)
+                }
+            }
+            Task { await client.startWatching(sessionID: gadgetSessionID) }
             setupStateText = String(localized: "Muse に つながっています")
             // 接続できたら裏でアバター同期を確認する。identity 方式は
             // updated_ms が不変なら小さな GET 1回で済むので、未同期でなくても
@@ -297,26 +316,37 @@ final class GadgetRuntime: ObservableObject {
 
     /// 声のおへんじが有効なら、返信の MP3 を取って再生する (失敗しても
     /// テキスト表示は成立しているので、ログだけ残して黙る)。
-    private func speakIfEnabled(_ result: (text: String, messageID: String?, client: LinkClient)) {
-        guard voiceReplyEnabled, let messageID = result.messageID else { return }
+    /// 追加メッセージが複数あるときは ID ごとに順番に読み上げる。
+    private func speakIfEnabled(_ result: (text: String, messageIDs: [String], client: LinkClient)) {
+        guard voiceReplyEnabled, !result.messageIDs.isEmpty else { return }
+        speakQueue(messageIDs: result.messageIDs, client: result.client)
+    }
+
+    /// 再生終了待ちの継続 (順番読み上げ用)。
+    private var speakFinishContinuation: CheckedContinuation<Void, Never>?
+
+    private func speakQueue(messageIDs: [String], client: LinkClient) {
         // 音声の取得中から「話している」扱いにして、取得に時間がかかっても
         // ホーム画面の状態が先に待機へ戻らないようにする。
         isSpeaking = true
         voiceGeneration += 1
         let generation = voiceGeneration
-        Task { await speakReply(messageID: messageID, client: result.client, generation: generation) }
-    }
-
-    private func speakReply(messageID: String, client: LinkClient, generation: Int) async {
-        do {
-            let mp3 = try await client.fetchTTS(messageID: messageID)
-            guard generation == voiceGeneration else { return }
-            GadgetLog.shared.add("voice: おへんじ音声 ok (\(mp3.count) bytes)")
-            if !voicePlayer.play(mp3) {
-                isSpeaking = false
+        Task {
+            for messageID in messageIDs {
+                guard generation == voiceGeneration else { return }
+                do {
+                    let mp3 = try await client.fetchTTS(messageID: messageID)
+                    guard generation == voiceGeneration else { return }
+                    GadgetLog.shared.add("voice: おへんじ音声 ok (\(mp3.count) bytes)")
+                    if voicePlayer.play(mp3) {
+                        await withCheckedContinuation { continuation in
+                            speakFinishContinuation = continuation
+                        }
+                    }
+                } catch {
+                    GadgetLog.shared.add("voice: おへんじ音声の取得に失敗 \(describe(error))")
+                }
             }
-        } catch {
-            GadgetLog.shared.add("voice: おへんじ音声の取得に失敗 \(describe(error))")
             if generation == voiceGeneration { isSpeaking = false }
         }
     }
@@ -325,7 +355,24 @@ final class GadgetRuntime: ObservableObject {
     func stopSpeaking() {
         voiceGeneration += 1
         voicePlayer.stop()
+        if let continuation = speakFinishContinuation {
+            speakFinishContinuation = nil
+            continuation.resume()
+        }
         isSpeaking = false
+    }
+
+    /// 待機中に自分のセッションへ書き込まれた能動メッセージ。
+    /// カード表示し、読み上げが有効なら声でも読む (音声モダリティで
+    /// ない返信は MP3 が取れないことがあり、その場合は表示だけ)。
+    private func handleProactiveReply(text: String, messageID: String?, client: LinkClient) {
+        GadgetLog.shared.add("push: 能動メッセージを受信 (\(text.count) 文字)")
+        pushedText = text
+        pushedImage = nil
+        schedulePushedClear(durationMs: nil)
+        if voiceReplyEnabled, let messageID {
+            speakQueue(messageIDs: [messageID], client: client)
+        }
     }
 
     /// 写真 (JPEG) と質問を送って回答テキストを返す。接続が切れていたら
@@ -349,7 +396,7 @@ final class GadgetRuntime: ObservableObject {
     }
 
     private func sendImageOnce(_ jpegData: Data, question: String)
-        async throws -> (text: String, messageID: String?, client: LinkClient) {
+        async throws -> (text: String, messageIDs: [String], client: LinkClient) {
         guard let client = await ensureConnected() else {
             throw NSError(domain: "GadgetRuntime", code: 1, userInfo: [
                 NSLocalizedDescriptionKey: "ペアリング情報が まだ ありません",
@@ -360,7 +407,7 @@ final class GadgetRuntime: ObservableObject {
             question: question,
             sessionID: gadgetSessionID,
             voiceReply: voiceReplyEnabled)
-        return (reply.text, reply.messageID, client)
+        return (reply.text, reply.messageIDs, client)
     }
 
     /// 同期したアバターを消して NOIMAGE に戻す (設定画面から手動実行)。
@@ -383,10 +430,8 @@ final class GadgetRuntime: ObservableObject {
                 sessionID: gadgetSessionID,
                 voiceReply: true)
             setupStateText = "おへんじ: \(reply.text.prefix(80))"
-            if let messageID = reply.messageID {
-                isSpeaking = true
-                voiceGeneration += 1
-                await speakReply(messageID: messageID, client: client, generation: voiceGeneration)
+            if !reply.messageIDs.isEmpty {
+                speakQueue(messageIDs: reply.messageIDs, client: client)
             } else {
                 GadgetLog.shared.add("voice: 返信に message_id がありませんでした")
             }
@@ -396,7 +441,7 @@ final class GadgetRuntime: ObservableObject {
     }
 
     private func sendVoiceOnce(_ wavData: Data)
-        async throws -> (text: String, messageID: String?, client: LinkClient) {
+        async throws -> (text: String, messageIDs: [String], client: LinkClient) {
         guard let client = await ensureConnected() else {
             throw NSError(domain: "GadgetRuntime", code: 1, userInfo: [
                 NSLocalizedDescriptionKey: setupStateText == "Muse に せつぞく中…"
@@ -406,7 +451,7 @@ final class GadgetRuntime: ObservableObject {
         let reply = try await client.sendVoiceAndWaitReply(
             wavData: wavData, sessionID: gadgetSessionID,
             voiceReply: voiceReplyEnabled)
-        return (reply.text, reply.messageID, client)
+        return (reply.text, reply.messageIDs, client)
     }
 
     /// アバターを同期する。identity 方式 (GET /api/gadget/identity) を
