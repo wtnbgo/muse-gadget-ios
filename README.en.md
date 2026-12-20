@@ -73,12 +73,29 @@ Protocol details are in [files/PROTOCOL.md](files/PROTOCOL.md), design
 background in [files/DESIGN.md](files/DESIGN.md), and the plan in
 [files/ROADMAP.md](files/ROADMAP.md).
 
+## Documents
+
+Most documents are in Japanese; this is the reading order by purpose.
+
+- Getting started: [files/SETUP.md](files/SETUP.md) (setup),
+  [files/BUILD.md](files/BUILD.md) (building)
+- Checking status: [files/DIAGNOSTICS.md](files/DIAGNOSTICS.md)
+  (the in-app connection view), [files/DASHBOARD.md](files/DASHBOARD.md)
+  (building a Muse-side status dashboard: the `device.health` command
+  shape and a recipe for having your own Muse build it)
+- Proactive messages: [files/PUSH.md](files/PUSH.md)
+  (instructions for streaming scheduled updates to the gadget)
+- Going deeper: [files/PROTOCOL.md](files/PROTOCOL.md) (protocol),
+  [files/GADGET_API.md](files/GADGET_API.md) (Gadget API survey),
+  [files/DESIGN.md](files/DESIGN.md) (design),
+  [files/ROADMAP.md](files/ROADMAP.md) (roadmap)
+
 ## Layout
 
 - `app/` — Xcode project (SwiftUI, iOS 17+)
   - `app/App/` — the app itself (UI, BLE pairing, Noise, link, chat)
   - `app/tools/` — verification harnesses (official test vectors, etc.)
-- `files/` — documents (SETUP / DESIGN / PROTOCOL / BUILD / ROADMAP)
+- `files/` — documents (see "Documents" above)
 
 ## Status
 

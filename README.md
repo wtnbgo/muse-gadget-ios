@@ -72,12 +72,30 @@
 設計の経緯は [files/DESIGN.md](files/DESIGN.md)、今後の計画は
 [files/ROADMAP.md](files/ROADMAP.md) にあります。
 
+## ドキュメント
+
+目的別に読む順番です。
+
+- 始める: [files/SETUP.md](files/SETUP.md) (セットアップ)、
+  [files/BUILD.md](files/BUILD.md) (ビルド)
+- 状態を見る: [files/DIAGNOSTICS.md](files/DIAGNOSTICS.md)
+  (アプリ内「つながりかた」の見方)、
+  [files/DASHBOARD.md](files/DASHBOARD.md)
+  (Muse 側ダッシュボードの作り方。device.health コマンドの形と、
+  自分の Muse に作らせる手順つき)
+- 能動的に流す: [files/PUSH.md](files/PUSH.md)
+  (定期タスクからガジェットへ情報を流す指示書)
+- 深く知る: [files/PROTOCOL.md](files/PROTOCOL.md) (プロトコル)、
+  [files/GADGET_API.md](files/GADGET_API.md) (Gadget API 調査)、
+  [files/DESIGN.md](files/DESIGN.md) (設計)、
+  [files/ROADMAP.md](files/ROADMAP.md) (計画)
+
 ## 構成
 
 - `app/` — Xcode プロジェクト (SwiftUI, iOS 17+)
   - `app/App/` — アプリ本体 (UI、BLE ペアリング、Noise、リンク、チャット)
   - `app/tools/` — 検証ハーネス (公式テストベクタ照合など)
-- `files/` — ドキュメント (SETUP / DESIGN / PROTOCOL / BUILD / ROADMAP)
+- `files/` — ドキュメント (上記「ドキュメント」参照)
 
 ## 状態
 
