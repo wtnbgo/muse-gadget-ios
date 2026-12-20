@@ -75,7 +75,10 @@ SE2 アプリ ──WSS+Noise──> hatch.metaaivm.com ──> ユーザーの 
 - provision_v2 の検証条件: ssid/password が文字列、access_token/refresh_token 非空、
   token_type = "device"、api_url / api_url_v2 / noise_host が許可リスト内
   (api: `https://api.muse.ai`, `https://hatch-api.meta.ai`)。
-- `auth_ok` を返したら約1秒後に BLE セットアップ窓口を閉じる (公式の終わり方)。
+- `auth_ok` を返したら約1秒後に BLE セットアップ窓口を閉じる (公式の終わり方。
+  公式 Linux は 1.5 秒後に BLE サーバ自体を停止する)。窓口を開けたままだと
+  スマホ側アプリが完了画面で固まることがある (2026-12-20、Linux 自作実装で実測。
+  ガジェット側から切断すれば解消し、登録自体はそれ以前に確定している)。
   ペアリング完了後に Muse アプリ側が BLE を切るのは正常。
 
 ## 3. VM への接続 (Noise over WebSocket)
