@@ -785,6 +785,24 @@ struct SettingsView: View {
             }
 
             Divider().padding(.horizontal, 24)
+            HStack(spacing: 12) {
+                Text("つながりかた")
+                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                Button("こうしん") { runtime.refreshDiagnostics() }
+                    .font(.system(size: 13, design: .rounded))
+                    .buttonStyle(.bordered)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                ForEach(Array(runtime.diagnosticLines.enumerated()), id: \.offset) { _, line in
+                    Text(line)
+                        .font(.system(size: 13, design: .rounded))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(.horizontal, 24)
+            .onAppear { runtime.refreshDiagnostics() }
+
+            Divider().padding(.horizontal, 24)
             Text("ログ (最新14行)")
                 .font(.system(size: 15, weight: .bold, design: .rounded))
             VStack(alignment: .leading, spacing: 3) {

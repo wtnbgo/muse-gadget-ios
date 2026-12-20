@@ -63,6 +63,10 @@ final class LinkClient {
     var onDeviceCommand: ((String, [String: Any]) async -> (ok: Bool, payload: [String: Any]?, error: String?))?
     /// 接続が意図せず切れたときの通知 (死活監視・自動再接続用)。
     var onConnectionLost: (() -> Void)?
+    /// 診断表示用: Noise リンクが生きているか。
+    var isConnected: Bool { !connectionDead && task != nil }
+    /// 診断表示用: 待機中購読が張れているか。
+    var isWatching: Bool { watchStreamID != nil }
     private var intentionalClose = false
     /// 接続が死んだか (購読待ちのポーリングを即座に打ち切るため)。
     private var connectionDead = false

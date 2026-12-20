@@ -20,6 +20,10 @@ final class GadgetRuntime: ObservableObject {
     /// Muse から display.text / display.draw_url で送られてきた表示物。
     @Published var pushedText: String?
     @Published var pushedImage: UIImage?
+    /// 診断画面用スナップショット (refreshDiagnostics で更新)。
+    @Published var diagnosticLines: [String] = []
+    private var connectedAt: Date?
+    private var lastProactiveAt: Date?
     private var pushedClearTask: Task<Void, Never>?
     private let voicePlayer = VoiceReplyPlayer()
     /// 声のおへんじの世代。割り込み (stopSpeaking) 後に届いた音声を捨てる。
@@ -264,6 +268,7 @@ final class GadgetRuntime: ObservableObject {
                 throw error
             }
             linkClient = client
+            connectedAt = Date()
             GadgetLog.shared.add("link: 登録完了 (オンライン)")
             // 待機中は自分のセッションを購読して能動メッセージを拾う。
             client.onSessionReply = { [weak self, weak client] text, messageID in
@@ -366,6 +371,7 @@ final class GadgetRuntime: ObservableObject {
     /// カード表示し、読み上げが有効なら声でも読む (音声モダリティで
     /// ない返信は MP3 が取れないことがあり、その場合は表示だけ)。
     private func handleProactiveReply(text: String, messageID: String?, client: LinkClient) {
+        lastProactiveAt = Date()
         GadgetLog.shared.add("push: 能動メッセージを受信 (\(text.count) 文字)")
         pushedText = text
         pushedImage = nil
@@ -707,6 +713,45 @@ final class GadgetRuntime: ObservableObject {
         default:
             return (false, nil, "unsupported command")
         }
+    }
+
+    // MARK: - 診断 (つながりかた)
+
+    /// 設定画面の「つながりかた」表示を更新する。秘密情報 (トークン値)
+    /// は出さず、状態と時刻だけを出す。
+    func refreshDiagnostics() {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "M/d HH:mm:ss"
+        func stamp(_ date: Date?) -> String {
+            date.map { fmt.string(from: $0) } ?? "まだ"
+        }
+        var lines: [String] = []
+        lines.append("デバイス: \(identity.nodeID)")
+        lines.append("ペアリング: \(isProvisioned ? "ずみ" : "まだ")")
+        if let data = KeychainStore.get(account: Self.provisionedKey),
+           let dict = try? JSONSerialization.jsonObject(with: data) as? [String: String] {
+            if let savedAt = dict["access_token_saved_at"].flatMap(Double.init) {
+                lines.append("トークン保存: \(stamp(Date(timeIntervalSince1970: savedAt)))")
+            }
+            if let host = dict["noise_host"], !host.isEmpty {
+                lines.append("接続先: \(host)")
+            }
+        }
+        if let client = linkClient {
+            lines.append("リンク: \(client.isConnected ? "接続中" : "切断") (接続 \(stamp(connectedAt)))")
+            lines.append("待機中購読: \(client.isWatching ? "受信中" : "停止中")")
+        } else {
+            lines.append("リンク: 未接続")
+        }
+        lines.append("セッション: \(String(gadgetSessionID.prefix(8)))…")
+        lines.append("能動メッセージ最終受信: \(stamp(lastProactiveAt))")
+        if let updatedMs = AvatarStore.identityRecord?.updatedMs {
+            lines.append("アバター版: \(stamp(Date(timeIntervalSince1970: Double(updatedMs) / 1000)))")
+        } else {
+            lines.append("アバター版: 未同期")
+        }
+        lines.append("読み上げ: \(voiceReplyEnabled ? "ON" : "OFF")")
+        diagnosticLines = lines
     }
 
     /// 送られてきた表示物を消してアバター画面に戻す (タップ・会話開始でも呼ぶ)。
