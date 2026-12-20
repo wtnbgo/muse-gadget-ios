@@ -117,4 +117,33 @@ camera questions.
 
 ## License
 
-MIT License (see the LICENSE file).
+The code of this app is under the MIT License (see the LICENSE file).
+
+Bundled third-party components remain under their own licenses.
+
+### chibi-tts / chibi-yomi / chibi-runtime (on-device speech)
+
+- License: Apache License 2.0 (see the bundled `app/chibi/LICENSE`)
+- Copyright: Simulacra Inc.
+- Projects:
+  - chibi-tts: https://github.com/simulacra-inc/chibi-tts
+  - chibi-yomi: https://github.com/simulacra-inc/chibi-yomi
+  - chibi-runtime: https://github.com/simulacra-inc/chibi-runtime
+  - Article: https://nyosegawa.com/posts/chibi-tts-and-chibi-yomi/
+- Bundled under `app/chibi/`:
+  - chibi-runtime 0.2.0 JavaScript and WebAssembly (SIMD build)
+  - Model weights (int4) for chibi-tts and chibi-yomi, taken from
+    simulacra-inc/chibi-tts and simulacra-inc/chibi-yomi on
+    Hugging Face at pinned revisions
+  - The English word dictionary `words.tsv`
+- Both the code and the model weights are published under
+  Apache-2.0, which permits commercial use and redistribution.
+  When redistributing, follow the Apache-2.0 terms (keep the
+  license text and copyright notices)
+
+### Other
+
+- The Muse Gadget protocol was reimplemented in Swift from the
+  official documentation and the public Linux SDK implementation.
+  No SDK code is included in this app
+- For the Gadget SDK token terms, see the limitations section above

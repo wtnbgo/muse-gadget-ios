@@ -114,4 +114,33 @@ iOS 26.2) で、ペアリング・音声会話・アバター同期・カメラ�
 
 ## ライセンス
 
-MIT License (LICENSE ファイルを参照)。
+このアプリのコードは MIT License です (LICENSE ファイルを参照)。
+
+同梱している第三者コンポーネントは、それぞれのライセンスに従います。
+
+### chibi-tts / chibi-yomi / chibi-runtime (端末内読み上げ)
+
+- ライセンス: Apache License 2.0 (同梱の `app/chibi/LICENSE` を参照)
+- 著作権者: Simulacra Inc.
+- プロジェクト:
+  - chibi-tts: https://github.com/simulacra-inc/chibi-tts
+  - chibi-yomi: https://github.com/simulacra-inc/chibi-yomi
+  - chibi-runtime: https://github.com/simulacra-inc/chibi-runtime
+  - 解説記事: https://nyosegawa.com/posts/chibi-tts-and-chibi-yomi/
+- 同梱物 (`app/chibi/`):
+  - chibi-runtime 0.2.0 の JavaScript と WebAssembly (SIMD 版)
+  - モデル重み (int4): chibi-tts / chibi-yomi
+    (Hugging Face の simulacra-inc/chibi-tts、
+    simulacra-inc/chibi-yomi から、リビジョン固定で取得)
+  - 英単語辞書 `words.tsv`
+- コードもモデル重みも Apache-2.0 で公開されており、商用利用・
+  再配布が可能です。再配布の際は Apache-2.0 の条件
+  (ライセンス文と著作権表示の保持) に従ってください
+
+### その他
+
+- Muse Gadget プロトコルの仕様は、公式ドキュメントと
+  Linux 版 SDK の公開実装を参照して Swift で再実装したものです。
+  SDK のコード自体はこのアプリに含まれていません
+- Gadget SDK トークンの利用条件については、上記「制限」の節を
+  参照してください
